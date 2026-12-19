@@ -1854,13 +1854,21 @@ CODE が nil ならタイムアウトと同じく code 無しにする。"
       (should (string-match-p "clangd 20" (cadr err))))))
 
 (ert-deftest my-test-cpp-config-lsp-timeout ()
-  "タイムアウト (code 無し) は原因が分かるエラーにする."
+  "新旧 JSON-RPC のタイムアウト表現を案内し、他のエラーは保持する。"
   :tags '(:cpp-config)
-  (my-test-cpp-config--with-lsp-stubs t
-      `((:textDocument/prepareCallHierarchy
-         . ,(my-test-cpp-config--lsp-error nil "Timed out")))
-    (let ((err (should-error (my/lsp-find-callers) :type 'user-error)))
-      (should (string-match-p "タイムアウト" (cadr err))))))
+  (dolist (case '((nil "Timed out" "応答がタイムアウト")
+                  (nil "Timed out after 0.3 seconds" "応答がタイムアウト")
+                  (nil "Timed out after 10 seconds" "応答がタイムアウト")
+                  (nil "Server died" "Server died")
+                  (nil "Timed outside request" "Timed outside request")
+                  (-32603 "Timed out after 0.3 seconds" "Timed out after 0.3 seconds")
+                  (nil nil "不明なエラー")))
+    (my-test-cpp-config--with-lsp-stubs t
+        `((:textDocument/prepareCallHierarchy
+           . ,(my-test-cpp-config--lsp-error (nth 0 case) (nth 1 case))))
+      (let ((err (should-error (my/lsp-find-callers) :type 'user-error)))
+        (should (equal (cadr err)
+                       (concat "LSP textDocument/prepareCallHierarchy: " (nth 2 case))))))))
 
 (ert-deftest my-test-cpp-config-lsp-request-timeout-explicit ()
   "すべての要求に有限のタイムアウトを明示する.

@@ -47,7 +47,11 @@
        (user-error "LSP %s: %s" what
                    (cond ((eql code -32601)
                           "サーバーが未対応 (clangd 20 以降が必要)")
-                         ((equal msg "Timed out") "応答がタイムアウト")
+                         ;; JSON-RPC の版によって経過秒数が付く。
+                         ((and (null code) (stringp msg)
+                               (string-match-p
+                                "\\`Timed out\\(?: after .+ seconds\\)?\\'" msg))
+                          "応答がタイムアウト")
                          (t (or msg "不明なエラー"))))))))
 
 (defun my/lsp-nav--raw-request (method params)
