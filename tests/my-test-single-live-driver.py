@@ -2,6 +2,7 @@
 """単一ファイル測定で、不完全な0終了ログを成功扱いしない回帰。"""
 
 import contextlib
+import ctypes
 import io
 import itertools
 import json
@@ -118,17 +119,17 @@ class DriverLifecycleTests(unittest.TestCase):
         launch.assert_not_called()
 
     @contextlib.contextmanager
-    def running_fixture(self, driver, output):
+    def running_fixture(self, driver, output, parent_exit=None):
         """make の代わりに、別セッションの孫を作る実 Python を起動する。"""
         real_popen, monotonic = subprocess.Popen, time.monotonic
-        child_ids, processes = [], []
+        child_ids, child_descriptors, processes = [], [], []
         ready = self.root / (output.name + "-child")
         source = ("import pathlib,subprocess,sys,time\n"
                   "p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(300)'], "
                   "start_new_session=True)\n"
                   "pathlib.Path(sys.argv[1]).write_text(str(p.pid))\n"
                   "print('fixture ready',flush=True)\n"
-                  "time.sleep(300)\n")
+                  + ("time.sleep(300)\n" if parent_exit is None else f"sys.exit({parent_exit})\n"))
 
         def launch(_command, **kwargs):
             process = real_popen([sys.executable, "-u", "-c", source, str(ready)], **kwargs)
@@ -138,6 +139,9 @@ class DriverLifecycleTests(unittest.TestCase):
                 time.sleep(0.01)
             self.assertTrue(ready.exists(), "fixture の孫が起動しない")
             child_ids.append(int(ready.read_text()))
+            child_descriptors.append(os.pidfd_open(child_ids[-1]))
+            if parent_exit is not None:
+                self.assertEqual(process.wait(timeout=5), parent_exit)
             return process
 
         namespace = driver["main"].__globals__
@@ -158,13 +162,21 @@ class DriverLifecycleTests(unittest.TestCase):
                 yield namespace, processes, child_ids
             finally:
                 # 回帰時にも fixture をテスト終了後へ残さない。
-                for pid in child_ids + [p.pid for p in processes]:
+                for descriptor in child_descriptors:
                     try:
-                        os.kill(pid, signal.SIGKILL)
+                        signal.pidfd_send_signal(descriptor, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
+                    finally:
+                        os.close(descriptor)
                 for process in processes:
+                    process.kill()
                     process.wait(timeout=5)
+                for pid in child_ids:
+                    try:
+                        os.waitpid(pid, 0)
+                    except ChildProcessError:
+                        pass
 
     def assert_stopped(self, processes, child_ids):
         self.assertEqual(len(processes), 1)
@@ -176,8 +188,6 @@ class DriverLifecycleTests(unittest.TestCase):
                     state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
                 except FileNotFoundError:
                     break
-                if state == "Z":
-                    break  # 終了済み。起動元が親ではないため wait はできない。
                 if time.monotonic() >= deadline:
                     self.fail("別セッションの孫が動作したまま残っている")
                 time.sleep(0.01)
@@ -229,6 +239,65 @@ class DriverLifecycleTests(unittest.TestCase):
             result = json.loads((output / "c-mode.json").read_text())
             self.assertTrue(result["outer_timeout"])
             self.assertFalse(result["valid_performance_measurement"])
+
+    def test_scope_preserves_existing_child_and_subreaper_setting(self):
+        """開始前の子を巻き込まず、Linux の設定を元へ戻す。"""
+        libc = ctypes.CDLL(None)
+        before, after = ctypes.c_int(), ctypes.c_int()
+        self.assertEqual(libc.prctl(37, ctypes.byref(before), 0, 0, 0), 0)
+        with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"]) as existing:
+            try:
+                with SINGLE["ChildProcessScope"]() as scope:
+                    owned = scope.start([sys.executable, "-c", "import time; time.sleep(30)"])
+                self.assertIsNone(existing.poll())
+                self.assertIsNotNone(owned.poll())
+                self.assertEqual(libc.prctl(37, ctypes.byref(after), 0, 0, 0), 0)
+                self.assertEqual(after.value, before.value)
+            finally:
+                existing.kill()
+
+    def test_finished_parent_with_open_pipe_is_bounded_and_reaped(self):
+        """親の先行終了後も、pipe 保持中の別セッションの孫を回収する。"""
+        for code in (0, 7):
+            with self.subTest(parent_exit=code):
+                output = self.root / f"finished-{code}"
+                with self.running_fixture(SINGLE, output, parent_exit=code) as (namespace, processes, children):
+                    ticks = itertools.chain([0], itertools.count(661))
+                    clock = types.SimpleNamespace(monotonic=lambda: next(ticks))
+
+                    def watchdog(_signal, _frame):
+                        raise AssertionError("上限後も終了済み親の pipe を待っている")
+
+                    previous = signal.signal(signal.SIGALRM, watchdog)
+                    try:
+                        signal.setitimer(signal.ITIMER_REAL, 2)
+                        with mock.patch.dict(namespace, {"time": clock}), contextlib.redirect_stdout(io.StringIO()):
+                            with self.assertRaises(SystemExit) as error:
+                                SINGLE["main"]()
+                    finally:
+                        signal.setitimer(signal.ITIMER_REAL, 0)
+                        signal.signal(signal.SIGALRM, previous)
+                    self.assertNotEqual(error.exception.code, 0)
+                    self.assert_stopped(processes, children)
+                    for pid in children:
+                        with self.assertRaises(ChildProcessError):
+                            os.waitpid(pid, os.WNOHANG)
+                    result = json.loads((output / "c-mode.json").read_text())
+                    self.assertTrue(result["outer_timeout"])
+                    self.assertEqual(result["exit_status"], code)
+                    self.assertFalse(result["valid_performance_measurement"])
+
+    def test_lsp_finished_parent_reaps_descendants(self):
+        for code in (0, 7):
+            with self.subTest(parent_exit=code):
+                output = self.root / f"lsp-finished-{code}"
+                with self.running_fixture(LSP, output, parent_exit=code) as (_, processes, children):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        self.assertNotEqual(LSP["main"](), 0)
+                    self.assert_stopped(processes, children)
+                    for pid in children:
+                        with self.assertRaises(ChildProcessError):
+                            os.waitpid(pid, os.WNOHANG)
 
     def test_lsp_exception_and_interrupt_stop_descendants(self):
         for error in (OSError("fixture: sampling failed"), KeyboardInterrupt()):

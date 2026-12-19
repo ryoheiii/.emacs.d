@@ -12,7 +12,7 @@ import selectors
 import subprocess
 import time
 
-from process_cleanup import process_cleanup_available, stop_process_tree
+from process_cleanup import ChildProcessScope, process_cleanup_available
 
 
 def assess_log(text, exit_status, timed_out=False):
@@ -91,8 +91,8 @@ def main():
         pending = ""
         starts, metrics = {}, {}
         timed_out = False
-        with log.open("wb") as raw:
-            process = subprocess.Popen(command, cwd=work, env=env, stdout=subprocess.PIPE,
+        with log.open("wb") as raw, ChildProcessScope() as scope:
+            process = scope.start(command, cwd=work, env=env, stdout=subprocess.PIPE,
                                        stderr=subprocess.STDOUT, start_new_session=True,
                                        preexec_fn=limits)
             try:
@@ -101,7 +101,8 @@ def main():
                     while selector.get_map():
                         if not timed_out and time.monotonic() - started > 660:
                             timed_out = True
-                            stop_process_tree(process)
+                            scope.stop()
+                            break
                         for key, _ in selector.select(1):
                             chunk = os.read(key.fd, 65536)
                             if not chunk:
@@ -132,7 +133,6 @@ def main():
                                     }
                 code = process.wait()
             finally:
-                stop_process_tree(process)
                 process.stdout.close()
         text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", log.read_text(errors="replace"))
         assessment = assess_log(text, code, timed_out)

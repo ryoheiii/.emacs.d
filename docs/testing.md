@@ -16,7 +16,7 @@ make test-startup   # 起動確認だけ
 
 - `make lint`: `shellcheck`（CI と同じ 0.11.0）
 - `make test-setup`: `python3`、`jq`、`unzip`、`sha256sum`、`flock`
-- `make test-audit-shell`: Linux の `/proc`、pidfd に対応した Python 3.9 以上
+- `make test-audit-shell`: Linux の `/proc`・subreaper と、pidfd に対応した Python 3.9 以上
 - `make check-lockfile`: `python3`
 - `make test-cpp-config` の実通信タイムアウト検査: `python3`（無ければその検査だけ skip）
 - `make test-tty-live`、`make test-cpp-live`、`make test-large-file-live`: Linux、`script`（util-linux）、`timeout`
@@ -108,7 +108,7 @@ GNU Global があれば実データベースで候補の再利用、参照検索
 未導入時はこの検索部分だけ skip する。文法レーンは `TEST_TREESIT_EXPECT=with` / `without` で指定し、
 `with` には `TEST_TREESIT_DIR=<C/C++ 文法ディレクトリ>` も渡す。ts モードでは実 parser を必須とする。
 
-次の負荷計測は `make test` に含めない。`/proc` と Python 3.9 以上の `os.pidfd_open`／
+次の負荷計測は `make test` に含めない。`/proc`・subreaper と Python 3.9 以上の `os.pidfd_open`／
 `signal.pidfd_send_signal` が使える Linux で実行する。導入済みの専用 straight キャッシュを使い、
 ログ・生成ファイル・JSON は作業ツリー外へ保存する。結果は CPU 時間と単調時計を区別し、
 固定ミリ秒を合否条件にしない。未追跡の設定・テストは複製されないため、先に `git add` する。
@@ -162,7 +162,7 @@ python3 tests/performance/run-lsp-live.py \
   --output-root /tmp/emacs-test/lsp-results --lines 100000
 ```
 
-`--lines` は 100000〜10000000。`--output-root` は未使用のディレクトリを指定する。
+`--lines` は 100000〜10000000。`--output-root` は作業ツリー外の未使用ディレクトリを指定する。
 clangd は 1 ワーカー、各プロセスは仮想メモリ 6 GiB、全体は 300 秒で制限する。
 生成ファイル・DB・ログを出力先へ残し、`metrics.json` に Emacs と clangd の CPU/RSS、
 起動から終了までの単調時計を別々に記録する。RSS は `/proc` の定期観測値。

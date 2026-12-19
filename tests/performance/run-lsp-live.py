@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-from process_cleanup import process_cleanup_available, stop_process_tree
+from process_cleanup import ChildProcessScope, process_cleanup_available
 
 
 def arguments():
@@ -46,7 +46,9 @@ def arguments():
     # 新規ディレクトリだけを許可し、既存の実験・ユーザーデータを上書きしない。
     if args.output_root.exists() or args.output_root.is_symlink():
         parser.error("--output-root は存在しないディレクトリを指定してください")
-    args.output_root = args.output_root.absolute()
+    args.output_root = args.output_root.resolve()
+    if args.output_root == args.repo or args.repo in args.output_root.parents:
+        parser.error("生成物の --output-root は作業ツリー外にしてください")
     return args
 
 
@@ -168,18 +170,15 @@ def main():
     # 生成時間は含めず、起動〜終了を外部の単調時計で測る。
     started = time.monotonic()
     samples = {}
-    with (args.output_root / "terminal.log").open("w") as log:
-        process = subprocess.Popen(
+    with (args.output_root / "terminal.log").open("w") as log, ChildProcessScope() as scope:
+        process = scope.start(
             ["timeout", "--kill-after=10", "300", "script", "-qec",
              'exec "$LSP_RUNNER"', "/dev/null"], stdout=log, stderr=subprocess.STDOUT,
             env=env, preexec_fn=limits, start_new_session=True)
-        try:
-            while process.poll() is None:
-                sample_processes(process.pid, samples)
-                time.sleep(0.1)
-            code = process.wait()
-        finally:
-            stop_process_tree(process)
+        while process.poll() is None:
+            sample_processes(process.pid, samples)
+            time.sleep(0.1)
+        code = process.wait()
     terminal = (args.output_root / "terminal.log").read_text(errors="replace")
     terminal = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", terminal)
     completed = re.search(r"LSP_LIVE success nil cpu=[0-9.]+", terminal) is not None
