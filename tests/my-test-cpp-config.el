@@ -1907,6 +1907,7 @@ eglot の内部ラッパーは :timeout nil を jsonrpc-request へ転送し、�
 jsonrpc-process-connection を実際に作り、要求層をスタブせずに通す。"
   :tags '(:cpp-config)
   (require 'jsonrpc)
+  (skip-unless (executable-find "python3"))
   (let* ((process (make-process :name "my-test-lsp-stub" :command '("sleep" "30")
                                 :connection-type 'pipe :noquery t))
          (connection (make-instance 'jsonrpc-process-connection
@@ -1919,14 +1920,23 @@ jsonrpc-process-connection を実際に作り、要求層をスタブせずに�
                   ((symbol-function 'eglot--TextDocumentPositionParams)
                    (lambda () '(:textDocument (:uri "file:///tmp/none.cpp")
                                 :position (:line 0 :character 0)))))
-          (let ((jsonrpc-default-request-timeout 0.3)
-                (start (float-time)))
-            (dolist (command (list #'my/lsp-find-callers
-                                   (lambda () (my/lsp-find-workspace-symbol "callee"))))
-              (let ((err (should-error (funcall command) :type 'user-error)))
-                (should (string-match-p "タイムアウト" (cadr err)))))
-            ;; 既定の 10 秒ではなく明示した短いタイムアウトで戻ること (2 要求分)
-            (should (< (- (float-time) start) 5))))
+          ;; 実時計の補正を通信遅延と誤判定しない。CPU 時間では待機を測れない。
+          (cl-labels ((monotonic-time ()
+                        (with-temp-buffer
+                          (should (= 0 (call-process
+                                        "python3" nil t nil "-c"
+                                        "import time; print(time.monotonic())")))
+                          (should (string-match-p "\\`[0-9]+\\.[0-9]+\\'"
+                                                  (string-trim (buffer-string))))
+                          (string-to-number (buffer-string)))))
+            (let ((jsonrpc-default-request-timeout 0.3)
+                  (start (monotonic-time)))
+              (dolist (command (list #'my/lsp-find-callers
+                                     (lambda () (my/lsp-find-workspace-symbol "callee"))))
+                (let ((err (should-error (funcall command) :type 'user-error)))
+                  (should (string-match-p "タイムアウト" (cadr err)))))
+              ;; 既定の 10 秒ではなく明示した短いタイムアウトで戻ること (2 要求分)
+              (should (< (- (monotonic-time) start) 5)))))
       (ignore-errors (jsonrpc-shutdown connection))
       (when (process-live-p process)
         (delete-process process)))))

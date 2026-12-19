@@ -18,6 +18,7 @@ make test-startup   # 起動確認だけ
 - `make test-setup`: `python3`、`jq`、`unzip`、`sha256sum`、`flock`
 - `make test-audit-shell`: Linux の `/proc`、pidfd に対応した Python 3.9 以上
 - `make check-lockfile`: `python3`
+- `make test-cpp-config` の実通信タイムアウト検査: `python3`（無ければその検査だけ skip）
 - `make test-tty-live`、`make test-cpp-live`、`make test-large-file-live`: Linux、`script`（util-linux）、`timeout`
 - `make test-gui`: GUI 対応 Emacs、`timeout`、X11 の `DISPLAY`
 
