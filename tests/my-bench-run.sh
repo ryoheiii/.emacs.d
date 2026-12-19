@@ -85,34 +85,33 @@ setup_bench_root() {
 (load (expand-file-name "my-bench-early-init-real.el" user-emacs-directory) nil t)
 MY_BENCH_EARLY_INIT
 
-  cat > "$BENCH_ROOT/run-bench.sh" <<MY_BENCH_RUNNER
+  cat > "$BENCH_ROOT/run-bench.sh" <<'MY_BENCH_RUNNER'
 #!/bin/sh
 set -eu
 stty cols 120 rows 40
 export TERM=xterm-256color
-export HOME="$BENCH_ROOT"
-export XDG_CACHE_HOME="$BENCH_ROOT/xdg-cache"
-export MY_BENCH_STRAIGHT_BASE_DIR="$STRAIGHT_DIR/../"
+export HOME="$MY_BENCH_HOME"
+export XDG_CACHE_HOME="$MY_BENCH_HOME/xdg-cache"
 unset DISPLAY
-exec $EMACS -nw --no-site-file --no-site-lisp \\
-  --init-directory="$BENCH_ROOT" \\
-  -L "$PROBE_ROOT/tests" \\
-  -l "$PROBE_ROOT/tests/my-bench-startup.el"
+exec "$MY_BENCH_EMACS" -nw --no-site-file --no-site-lisp \
+  --init-directory="$MY_BENCH_HOME" \
+  -L "$MY_BENCH_PROBE_ROOT/tests" \
+  -l "$MY_BENCH_PROBE_ROOT/tests/my-bench-startup.el"
 MY_BENCH_RUNNER
   chmod +x "$BENCH_ROOT/run-bench.sh"
 }
 
 setup_bare_runner() {
-  cat > "$BENCH_ROOT/run-bench.sh" <<MY_BARE_RUNNER
+  cat > "$BENCH_ROOT/run-bench.sh" <<'MY_BARE_RUNNER'
 #!/bin/sh
 set -eu
 stty cols 120 rows 40
 export TERM=xterm-256color
-export HOME="$BENCH_ROOT"
-export XDG_CACHE_HOME="$BENCH_ROOT/xdg-cache"
+export HOME="$MY_BENCH_HOME"
+export XDG_CACHE_HOME="$MY_BENCH_HOME/xdg-cache"
 unset DISPLAY
-exec $EMACS -Q -nw \\
-  --eval '(add-hook (quote window-setup-hook) (lambda () (princ (format "MY_BENCH t1_window_setup=%.6f\\n" (float-time (time-subtract (current-time) before-init-time))) (function external-debugging-output)) (kill-emacs 0)) 90)'
+exec "$MY_BENCH_EMACS" -Q -nw \
+  --eval '(add-hook (quote window-setup-hook) (lambda () (princ (format "MY_BENCH t1_window_setup=%.6f\n" (float-time (time-subtract (current-time) before-init-time))) (function external-debugging-output)) (kill-emacs 0)) 90)'
 MY_BARE_RUNNER
   chmod +x "$BENCH_ROOT/run-bench.sh"
 }
@@ -167,7 +166,13 @@ run_trial() {
     return 1
   fi
 
-  if ! timeout "$TRIAL_TIMEOUT" script -qec "$BENCH_ROOT/run-bench.sh" /dev/null > "$log" 2>&1; then
+  # パスは環境変数で渡し、script が評価するシェルコードへ埋め込まない。
+  # shellcheck disable=SC2016
+  # MY_BENCH_HOME は script が起動する子シェルで展開する。
+  if ! MY_BENCH_HOME="$BENCH_ROOT" MY_BENCH_EMACS="$EMACS" \
+       MY_BENCH_PROBE_ROOT="$PROBE_ROOT" MY_BENCH_STRAIGHT_BASE_DIR="$STRAIGHT_DIR/../" \
+       SHELL=/bin/sh timeout "$TRIAL_TIMEOUT" \
+       script -qec 'exec "$MY_BENCH_HOME/run-bench.sh"' /dev/null > "$log" 2>&1; then
     echo "invalid: nonzero-exit-or-timeout" >> "$log" || true
     return 1
   fi

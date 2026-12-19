@@ -895,8 +895,8 @@ setup_treesit() {
     fi
 
     echo "Installing tree-sitter grammars (C/C++) ..."
-    if ! emacs --batch \
-        --eval "(setq user-emacs-directory \"$EMACS_DIR/\")" \
+    if ! EMACS_SETUP_USER_DIR="$EMACS_DIR" emacs --batch \
+        --eval '(setq user-emacs-directory (file-name-as-directory (getenv "EMACS_SETUP_USER_DIR")))' \
         -l "$EMACS_DIR/early-init.el" \
         -l "$TREESIT_LIB" \
         -f my/treesit-install-c-grammars; then
@@ -1214,8 +1214,8 @@ clean_all() {
 # 想定と違っていた場合は M-x straight-check-all の手動実行で回復できる。
 run_package_build() {
     # init-loader が捕捉した起動エラーも失敗にする。診断本文は出力しない。
-    emacs --batch \
-        --eval "(setq user-emacs-directory \"$EMACS_DIR\")" \
+    EMACS_SETUP_USER_DIR="$EMACS_DIR" emacs --batch \
+        --eval '(setq user-emacs-directory (file-name-as-directory (getenv "EMACS_SETUP_USER_DIR")))' \
         -l "$EMACS_DIR/early-init.el" \
         -l "$EMACS_DIR/init.el" \
         --eval '(unless (condition-case nil
@@ -1316,7 +1316,7 @@ extract_rollback() {
 #
 # 一時ディレクトリは $LOADS_DIR 配下へ作る。別ファイルシステムだと
 # フェーズ B の rename が跨げないため。
-extract_package() {
+extract_package() (
     require_commands tar mktemp
 
     local live="$LOADS_DIR/$PACKAGE_DIR"
@@ -1346,9 +1346,8 @@ extract_package() {
     echo "Extracting package directory..."
     mkdir -p "$LOADS_DIR"
     staging="$(mktemp -d "$LOADS_DIR/.extract-XXXXXX")"
-    # shellcheck disable=SC2064
-    # staging はここで確定させたいので展開を遅延させない。
-    trap "rm -rf '$staging'" EXIT
+    # サブシェル内で終了処理を行い、HOME に引用符があっても値として扱う。
+    trap 'rm -rf "$staging"' EXIT
 
     if ! tar -xzf "$PACKAGE_ARCHIVE" -C "$staging"; then
         echo "Error: アーカイブの展開に失敗しました。既存のパッケージは変更していません。" >&2
@@ -1411,8 +1410,9 @@ extract_package() {
         echo "Error: パッケージのビルドに失敗しました。" >&2
         if [ "$had_live" = yes ]; then
             echo "       展開したパッケージは配置済みです。元へ戻すには次を実行してください。" >&2
-            echo "         rm -rf '$live'" >&2
-            echo "         mv '$backup' '$live'" >&2
+            # 空白や引用符を含む HOME でも、そのまま実行できる引数として表示する。
+            printf '         rm -rf %q\n' "$live" >&2
+            printf '         mv %q %q\n' "$backup" "$live" >&2
         else
             echo "       復元対象の旧パッケージはありません。" >&2
         fi
@@ -1422,7 +1422,7 @@ extract_package() {
     if [ "$had_live" = yes ]; then
         rm -rf "${backup:?}"
     fi
-}
+)
 
 ##### メイン処理 #####
 [ $# -eq 0 ] && { echo "Error: No action specified." >&2; usage; }
