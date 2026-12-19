@@ -17,6 +17,15 @@ STRAIGHT_VERSIONS ?= $(STRAIGHT_DIR)/versions
 TEST_STRAIGHT_DIR ?= $(STRAIGHT_DIR)
 TEST_TREESIT_EXPECT ?= auto
 TEST_TREESIT_DIR ?=
+MY_TTY_LIVE_TEST ?= my-test-tty-live.el
+MY_TTY_LIVE_TIMEOUT ?= 180
+MY_TTY_LIVE_TERM ?= xterm-256color
+MY_TTY_LIVE_COLUMNS ?= 120
+MY_TTY_LIVE_ROWS ?= 40
+MY_CPP_LIVE_PROJECT_LINES ?= 100000
+MY_CPP_LIVE_TIMEOUT ?= 360
+MY_LARGE_FILE_LINES ?= 5000000
+MY_LARGE_FILE_MEMORY_KIB ?= 6291456
 # 条件付き宣言に対応する未導入例外だけを呼び出し側で明示する。
 LOCK_ALLOW_MISSING ?=
 
@@ -85,8 +94,8 @@ printf '%s\n' 'before' > "$$test_root/tty-persistent.txt"
 cat > "$$test_root/run-tty-test.sh" <<MY_TTY_TEST_RUNNER
 #!/bin/sh
 set -eu
-stty cols 120 rows 40
-export TERM=xterm-256color
+stty cols $(MY_TTY_LIVE_COLUMNS) rows $(MY_TTY_LIVE_ROWS)
+export TERM=$(MY_TTY_LIVE_TERM)
 export HOME="$$test_root"
 export XDG_CACHE_HOME="$$test_root/xdg-cache"
 export MY_TTY_TEST_STRAIGHT_BASE_DIR="$(STRAIGHT_DIR)/../"
@@ -95,7 +104,7 @@ exec $(EMACS) -nw --no-site-file --no-site-lisp \
   "$$test_root/tty-fixture.txt.gz" \
   -L "$(TESTS_DIR)" \
   -l "$(TESTS_DIR)/my-test-startup.el" \
-  -l "$(TESTS_DIR)/my-test-tty-live.el"
+  -l "$(TESTS_DIR)/$(MY_TTY_LIVE_TEST)"
 MY_TTY_TEST_RUNNER
 chmod +x "$$test_root/run-tty-test.sh"
 endef
@@ -171,6 +180,7 @@ test-audit: | prepare-straight
 
 test-audit-shell:
 	@python3 tests/my-test-audit-shell.py
+	@python3 tests/my-test-single-live-driver.py
 
 test-startup: | prepare-straight
 	@set -eu; \
@@ -199,6 +209,30 @@ test-deferred: | prepare-straight
 		-l "$(TESTS_DIR)/my-test-startup.el" \
 		-l "$(TESTS_DIR)/my-test-deferred.el" \
 		--eval "(ert-run-tests-batch-and-exit '(tag :deferred))"
+
+# 大容量バッファと多数バッファで実補完候補を検査する。
+.PHONY: test-completion-stress test-cpp-live test-large-file-live
+test-completion-stress: | prepare-straight
+	@set -eu; \
+	$(prepare_test_root) \
+	$(EMACS) $(EMACS_TEST_OPTIONS) \
+		-l "$$test_root/early-init.el" \
+		-l "$$test_root/init.el" \
+		-l "$(TESTS_DIR)/my-test-startup.el" \
+		-l "$(TESTS_DIR)/my-test-completion-stress.el" \
+		--eval "(ert-run-tests-batch-and-exit '(tag :completion-stress))"
+
+# 通常の tty と同じ隔離起動を使い、大規模 C 編集を二度の起動で検証する。
+test-cpp-live: export TEST_TREESIT_EXPECT := $(TEST_TREESIT_EXPECT)
+test-cpp-live:
+	+@MY_CPP_LIVE_PROJECT_LINES="$(MY_CPP_LIVE_PROJECT_LINES)" $(MAKE) test-tty-live \
+		MY_TTY_LIVE_TEST=my-test-cpp-live.el MY_TTY_LIVE_TIMEOUT=$(MY_CPP_LIVE_TIMEOUT)
+
+# 巨大な単一ソースは通常の全検査へ含めず、明示した規模で個別に実行する。
+test-large-file-live:
+	+@set -eu; ulimit -v "$(MY_LARGE_FILE_MEMORY_KIB)"; \
+	MY_LARGE_FILE_LINES="$(MY_LARGE_FILE_LINES)" $(MAKE) test-tty-live \
+		MY_TTY_LIVE_TEST=my-test-large-file-live.el MY_TTY_LIVE_TIMEOUT=900
 
 test-invariants: | prepare-straight
 	@set -eu; \
@@ -240,8 +274,8 @@ test-tty-live: | prepare-straight
 	export test_root; \
 	$(SHELL) -eu -c "$$MY_TTY_LIVE_SETUP"; \
 	sh -n "$$test_root/run-tty-test.sh"; \
-	MY_TTY_TEST_PHASE=write timeout 180 script -qec "$$test_root/run-tty-test.sh" /dev/null; \
-	MY_TTY_TEST_PHASE=read timeout 180 script -qec "$$test_root/run-tty-test.sh" /dev/null
+	MY_TTY_TEST_PHASE=write timeout $(MY_TTY_LIVE_TIMEOUT) script -qec "$$test_root/run-tty-test.sh" /dev/null; \
+	MY_TTY_TEST_PHASE=read timeout $(MY_TTY_LIVE_TIMEOUT) script -qec "$$test_root/run-tty-test.sh" /dev/null
 
 # GUI も tty-live と同じ early-init ラッパーで保存先を隔離し、STRAIGHT_DIR の依存を使う。
 .PHONY: test-platform test-gui
@@ -303,9 +337,11 @@ test:
 	+@$(MAKE) test-keybinding
 	+@$(MAKE) test-cpp-config
 	+@$(MAKE) test-deferred
+	+@$(MAKE) test-completion-stress
 	+@$(MAKE) test-invariants
 	+@$(MAKE) test-tty
 	+@$(MAKE) test-tty-live
+	+@$(MAKE) test-cpp-live
 	+@$(MAKE) test-setup
 	+@$(MAKE) test-guards
 	+@$(MAKE) test-audit

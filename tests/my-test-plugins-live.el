@@ -1,0 +1,315 @@
+;;; my-test-plugins-live.el --- 追加パッケージを実端末で操作する検査 -*- lexical-binding: t; -*-
+;;; Commentary:
+;; スニペット・シンボル強調・履歴・テーマ・ファイルツリー・日本語検索を
+;; 実コマンドから操作し、本文や画面の結果を検査する。外部サービスは利用しない。
+;;; Code:
+
+(require 'ert)
+(require 'cl-lib)
+
+(defmacro my-test-plugins-live--fixture (&rest body)
+  "隔離したディレクトリと表示バッファで BODY を実行する。"
+  (declare (indent 0) (debug t))
+  `(let* ((directory (file-name-as-directory (make-temp-file "my-plugins-live-" t)))
+          (default-directory directory)
+          ;; 導入済みのホストでもテスト本文を外部サービスへ送らない。
+          (prog-mode-hook (remq #'my/copilot-maybe-enable prog-mode-hook)))
+     (unwind-protect
+         (save-window-excursion
+           (delete-other-windows)
+           (with-temp-buffer
+             (rename-buffer "plugins-live-fixture" t)
+             (switch-to-buffer (current-buffer))
+             (buffer-enable-undo)
+             ,@body))
+       (dolist (buffer (buffer-list))
+         (when (and (buffer-live-p buffer)
+                    (buffer-local-value 'buffer-file-name buffer)
+                    (file-in-directory-p (buffer-local-value 'buffer-file-name buffer)
+                                         directory))
+           (with-current-buffer buffer (set-buffer-modified-p nil))
+           (kill-buffer buffer)))
+       (delete-directory directory t))))
+
+(define-derived-mode my-test-plugins-live-snippet-mode prog-mode "SnippetFixture"
+  "スニペットを他モードの候補から隔離する検査用モード。")
+
+(ert-deftest my-test-plugins-live-consult-yasnippet-fields ()
+  "一覧から選択して展開し、TAB でフィールドを編集・退出できる。"
+  :tags '(:tty-live)
+  (require 'yasnippet)
+  (my-test-plugins-live--fixture
+    (yas-define-snippets 'my-test-plugins-live-snippet-mode
+                        '(("zzplugin" "int ${1:name} = ${2:0};\n$0"
+                           "PLUGIN fixture")))
+    (my-test-plugins-live-snippet-mode)
+    (should yas-minor-mode)
+    (execute-kbd-macro (kbd "C-c y PLUGIN RET"))
+    (should (equal (buffer-string) "int name = 0;\n"))
+    (should (yas-active-snippets))
+    (execute-kbd-macro (vconcat "value" (kbd "TAB") "42" (kbd "TAB")))
+    (should (equal (buffer-string) "int value = 42;\n"))
+    (should-not (yas-active-snippets))
+    (execute-kbd-macro "done")
+    (should (equal (buffer-string) "int value = 42;\ndone"))))
+
+(ert-deftest my-test-plugins-live-symbol-overlay-and-scoped-rename ()
+  "強調表示の追加・削除と、関数に限定した完全一致置換を実行する。"
+  :tags '(:tty-live)
+  (my-test-plugins-live--fixture
+    (c-mode)
+    (insert "int first(void) {\n  int token = 1;\n  return token;\n}\n\nint second(void) {\n  int token = 2;\n  return token;\n}\nint token_long = 3;\n")
+    (goto-char (point-min))
+    (search-forward "token")
+    (execute-kbd-macro (kbd "<f3>"))
+    (should (= (length (symbol-overlay-get-list 0 "token")) 4))
+    (execute-kbd-macro (kbd "<f4>"))
+    (should-not (symbol-overlay-get-list 0 "token"))
+    (execute-kbd-macro (kbd "C-x a renamed_token RET"))
+    (should (equal (buffer-string)
+                   "int first(void) {\n  int renamed_token = 1;\n  return renamed_token;\n}\n\nint second(void) {\n  int token = 2;\n  return token;\n}\nint token_long = 3;\n"))))
+
+(ert-deftest my-test-plugins-live-vundo-history-and-quit ()
+  "履歴を前後へ移動し、q の取消と RET の確定後に通常編集へ戻る。"
+  :tags '(:tty-live)
+  (my-test-plugins-live--fixture
+    (let ((source (current-buffer)))
+      (unwind-protect
+          (progn
+            (execute-kbd-macro "alpha")
+            (undo-boundary)
+            (execute-kbd-macro " beta")
+            (undo-boundary)
+            (execute-kbd-macro (kbd "C-x u"))
+            (should (derived-mode-p 'vundo-mode))
+            (execute-kbd-macro (kbd "C-b"))
+            (should (equal (with-current-buffer source (buffer-string)) "alpha"))
+            (execute-kbd-macro (kbd "C-f"))
+            (should (equal (with-current-buffer source (buffer-string)) "alpha beta"))
+            (execute-kbd-macro (kbd "C-b q"))
+            (should (eq (current-buffer) source))
+            (should (equal (buffer-string) "alpha beta"))
+            (execute-kbd-macro (kbd "C-x u C-b RET"))
+            (should (eq (current-buffer) source))
+            (should (equal (buffer-string) "alpha"))
+            (should-not buffer-read-only)
+            (execute-kbd-macro "!")
+            (should (equal (buffer-string) "alpha!")))
+        (when (derived-mode-p 'vundo-mode) (vundo-quit))))))
+
+(ert-deftest my-test-plugins-live-theme-toggle ()
+  "F6 でテーマを切り替え、元へ戻しても tty の入力が続けられる。"
+  :tags '(:tty-live)
+  (my-test-plugins-live--fixture
+    (let ((before (copy-sequence custom-enabled-themes)))
+      (unwind-protect
+          (progn
+            (should-not (display-graphic-p))
+            (execute-kbd-macro (kbd "<f6>"))
+            (should (equal custom-enabled-themes
+                           (if (memq 'doom-dracula before)
+                               '(doom-nord-light) '(doom-dracula))))
+            (execute-kbd-macro (kbd "<f6>"))
+            (should (equal custom-enabled-themes before))
+            (execute-kbd-macro "theme restored")
+            (should (equal (buffer-string) "theme restored")))
+        (unless (equal custom-enabled-themes before)
+          (mapc #'disable-theme custom-enabled-themes)
+          (dolist (theme (reverse before)) (load-theme theme t)))))))
+
+(ert-deftest my-test-plugins-live-vundo-branch-history ()
+  "Undo 後の別編集で作った二つの枝を往復し、取消・確定・再適用で本文を保つ。"
+  :tags '(:tty-live)
+  (my-test-plugins-live--fixture
+    (let ((source (current-buffer)))
+      (unwind-protect
+          (progn
+            (execute-kbd-macro "alpha")
+            (undo-boundary)
+            (execute-kbd-macro " beta")
+            (undo-boundary)
+            (execute-kbd-macro (kbd "C-/"))
+            (should (equal (buffer-string) "alpha"))
+            (undo-boundary)
+            (execute-kbd-macro " gamma")
+            (undo-boundary)
+            (execute-kbd-macro (kbd "C-x u"))
+            (should (derived-mode-p 'vundo-mode))
+            ;; 新しい枝が上、古い枝が下。内部ノード番号には依存しない。
+            (dolist (step '(("C-n" . "alpha beta")
+                            ("C-p" . "alpha gamma")
+                            ("C-b" . "alpha")
+                            ("C-f" . "alpha gamma")))
+              (execute-kbd-macro (kbd (car step)))
+              (should (equal (with-current-buffer source (buffer-string)) (cdr step))))
+            (execute-kbd-macro (kbd "C-n q"))
+            (should (eq (current-buffer) source))
+            (should (equal (buffer-string) "alpha gamma"))
+            (execute-kbd-macro (kbd "C-x u C-n RET"))
+            (should (eq (current-buffer) source))
+            (should (equal (buffer-string) "alpha beta"))
+            (execute-kbd-macro (kbd "C-x u C-p RET"))
+            (should (eq (current-buffer) source))
+            (should (equal (buffer-string) "alpha gamma"))
+            (should-not buffer-read-only)
+            (execute-kbd-macro (kbd "M-> !"))
+            (should (equal (buffer-string) "alpha gamma!")))
+        (when (derived-mode-p 'vundo-mode) (vundo-quit))))))
+
+(ert-deftest my-test-plugins-live-neotree-project-toggle ()
+  "F8 で実プロジェクトの ASCII ツリーを開閉し、元ファイルへ復帰する。"
+  :tags '(:tty-live)
+  (my-test-plugins-live--fixture
+    (should (= (call-process "git" nil nil nil "init" "-q" directory) 0))
+    (let ((source (expand-file-name "main.txt" directory)))
+      (write-region "tree fixture\n" nil source nil 'silent)
+      (find-file source)
+      (unwind-protect
+          (progn
+            (execute-kbd-macro (kbd "<f8>"))
+            (should (neo-global--window-exists-p))
+            (should (derived-mode-p 'neotree-mode))
+            (should (eq neo-theme 'ascii))
+            (should (file-equal-p neo-buffer--start-node directory))
+            (should (string-match-p "main.txt" (buffer-string)))
+            (execute-kbd-macro (kbd "<f8>"))
+            (should-not (neo-global--window-exists-p))
+            (should (equal buffer-file-name source))
+            (execute-kbd-macro "x")
+            (should (string-prefix-p "x" (buffer-string))))
+        (when (neo-global--window-exists-p) (neotree-hide))))))
+
+(ert-deftest my-test-plugins-live-migemo-real-search ()
+  "cmigemo と辞書があればローマ字で日本語を検索し、無い環境は通常検索する。"
+  :tags '(:tty-live)
+  (my-test-plugins-live--fixture
+    (insert "start\n日本語の検索\nlast\n")
+    (goto-char (point-min))
+    (if (and (executable-find "cmigemo")
+             (file-readable-p "/usr/share/cmigemo/utf-8/migemo-dict"))
+        (progn
+          (require 'migemo)
+          (should (string-match-p (migemo-get-pattern "nihongo") "日本語"))
+          (execute-kbd-macro (kbd "C-s nihongo RET"))
+          ;; C-s は Consult。行頭への移動を確認し、標準 isearch も別途通す。
+          (should (looking-at-p "日本語の検索"))
+          (execute-kbd-macro (kbd "M-< M-x isearch-forward RET nihongo RET"))
+          (should (= (point) (+ (point-min) (length "start\n日本語")))))
+      (execute-kbd-macro (kbd "C-s last RET"))
+      (should (looking-at-p "last")))))
+
+(ert-deftest my-test-plugins-live-expand-region-and-move-text ()
+  "語から式へ選択を広げ、行と選択範囲を上下に移動する。"
+  :tags '(:tty-live)
+  (my-test-plugins-live--fixture
+    (emacs-lisp-mode)
+    (insert "(alpha beta)\n")
+    (goto-char (+ (point-min) 3))
+    (execute-kbd-macro (kbd "C-,"))
+    (should (use-region-p))
+    (should (equal (buffer-substring-no-properties (region-beginning) (region-end))
+                   "alpha"))
+    (execute-kbd-macro (kbd "C-,"))
+    (should (string-match-p "alpha beta"
+                            (buffer-substring-no-properties
+                             (region-beginning) (region-end))))
+    (deactivate-mark)
+    (erase-buffer)
+    (fundamental-mode)
+    (execute-kbd-macro "first\nsecond\nthird\n")
+    (execute-kbd-macro (kbd "M-< C-n C-M-p"))
+    (should (equal (buffer-string) "second\nfirst\nthird\n"))
+    (execute-kbd-macro (kbd "C-M-n"))
+    (should (equal (buffer-string) "first\nsecond\nthird\n"))
+    (execute-kbd-macro (kbd "M-< C-SPC C-n C-n C-M-n"))
+    (should (equal (buffer-string) "third\nfirst\nsecond\n"))
+    (should (use-region-p))
+    (execute-kbd-macro (kbd "C-M-p"))
+    (should (equal (buffer-string) "first\nsecond\nthird\n"))))
+
+(ert-deftest my-test-plugins-live-markdown-insertions ()
+  "目次・リンク・details・言語付きコードブロックを実キーから挿入する。"
+  :tags '(:tty-live)
+  (my-test-plugins-live--fixture
+    (markdown-mode)
+    (insert "# Guide\n\n## Setup\n\n### Steps\n\n## Usage\n")
+    (goto-char (point-min))
+    (execute-kbd-macro (kbd "C-c C-v t"))
+    (dolist (link '("[Guide](#guide)" "[Setup](#setup)"
+                    "[Steps](#steps)" "[Usage](#usage)"))
+      (should (string-match-p (regexp-quote link) (buffer-string))))
+    ;; 更新用マーカーを保ち、再生成で目次も元の見出しも重複させない。
+    (should (string-match-p "<!-- markdown-toc start" (buffer-string)))
+    (let ((generated (buffer-string)))
+      (execute-kbd-macro (kbd "C-c C-v t"))
+      (should (equal (buffer-string) generated)))
+    (erase-buffer)
+    ;; URL の挿入だけを検査し、ページへのアクセスは行わない。
+    (execute-kbd-macro (kbd "C-c C-v l https://example.invalid/doc RET Guide RET RET"))
+    (should (equal (buffer-string) "[Guide](https://example.invalid/doc)"))
+    (erase-buffer)
+    (execute-kbd-macro (kbd "C-c C-v d"))
+    (should (equal (buffer-string)
+                   "<details><summary>text</summary><div>\n\n</div></details>"))
+    (erase-buffer)
+    (let ((markdown-gfm-used-languages nil))
+      (execute-kbd-macro "(message \"hello\")")
+      ;; corpus に無い elisp は確認付きの自由入力として確定する。
+      (execute-kbd-macro (kbd "C-x h C-c C-v c elisp RET RET"))
+      (should (string-match-p (concat "^```[ \t]*elisp\n"
+                                     (regexp-quote "(message \"hello\")\n```"))
+                              (buffer-string))))))
+
+(defun my-test-plugins-live--face-p (position face)
+  "POSITION の実際の font-lock 着色に FACE が含まれるか返す。"
+  (let ((actual (get-text-property position 'face)))
+    (if (listp actual) (memq face actual) (eq actual face))))
+
+(ert-deftest my-test-plugins-live-lisp-font-lock ()
+  "括弧の深さ、既知関数、引用記号とシンボルが実際に着色される。"
+  :tags '(:tty-live)
+  (my-test-plugins-live--fixture
+    (emacs-lisp-mode)
+    (insert "(list (car '(alpha beta)) emacs-version)\n")
+    (should rainbow-delimiters-mode)
+    (should highlight-defined-mode)
+    (should highlight-quoted-mode)
+    (font-lock-ensure)
+    (redisplay t)
+    (should (my-test-plugins-live--face-p (point-min) 'rainbow-delimiters-depth-1-face))
+    (goto-char (point-min))
+    (search-forward "(car")
+    (should (my-test-plugins-live--face-p (- (point) 4) 'rainbow-delimiters-depth-2-face))
+    (should (my-test-plugins-live--face-p (- (point) 3)
+                                        'highlight-defined-builtin-function-name-face))
+    (search-forward "'")
+    (should (my-test-plugins-live--face-p (1- (point)) 'highlight-quoted-quote))
+    ;; 引用リストと単一シンボルの両方を使い、標準 font-lock との差を確認する。
+    (goto-char (point-max))
+    (insert "'unbound-plugin-fixture\n")
+    (font-lock-ensure)
+    (search-backward "unbound-plugin-fixture")
+    (should (my-test-plugins-live--face-p (point) 'highlight-quoted-symbol))))
+
+(ert-deftest my-test-plugins-live-flyspell-dictionary-correction ()
+  "実辞書で誤綴りを検出・修正し、辞書コマンドが無い環境では起動しない。"
+  :tags '(:tty-live)
+  (my-test-plugins-live--fixture
+    (require 'ispell)
+    (markdown-mode)
+    (if (executable-find ispell-program-name)
+        (progn
+          (should flyspell-mode)
+          (insert "hello helo world\n")
+          (goto-char (point-min))
+          (search-forward "helo")
+          (flyspell-word)
+          (should (cl-some (lambda (overlay)
+                             (eq (overlay-get overlay 'face) 'flyspell-incorrect))
+                           (overlays-at (1- (point)))))
+          (execute-kbd-macro (kbd "C-c C-/ hello RET"))
+          (should (equal (buffer-string) "hello hello world\n")))
+      (should-not flyspell-mode))))
+
+(provide 'my-test-plugins-live)
+;;; my-test-plugins-live.el ends here

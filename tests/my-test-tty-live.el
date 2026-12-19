@@ -13,6 +13,11 @@
 (require 'my-test-keybindings)
 (require 'my-test-deferred)
 (require 'my-test-startup)
+(require 'my-test-live-guard)
+(my-test-live-guard-start)
+(require 'my-test-editing-live)
+(require 'my-test-plugins-live)
+(require 'my-test-project-tools-live)
 (require 'my-gtags)
 (require 'my-lsp-nav)
 
@@ -312,7 +317,11 @@
 
 (ert-deftest my-test-tty-live-mode-line-face-background ()
   :tags '(:tty-live)
-  (should-not (eq (face-attribute 'mode-line :background nil t)
+  ;; ベルが一時的に前景・背景を交換している間は、元の背景側を確認する。
+  (should-not (eq (face-attribute 'mode-line
+                                  (if (bound-and-true-p mode-line-bell--flashing)
+                                      :foreground :background)
+                                  nil t)
                   'unspecified)))
 
 ;;; 端末初期化
@@ -322,10 +331,13 @@
 
 (ert-deftest my-test-tty-live-terminal-harness-canary ()
   :tags '(:tty-live)
-  (let ((terminal-initted (terminal-parameter nil 'terminal-initted)))
-    (should (symbolp terminal-initted))
-    (should (string-prefix-p "terminal-init-xterm"
-                             (symbol-name terminal-initted))))
+  (let* ((terminal-initted (terminal-parameter nil 'terminal-initted))
+         (expected (pcase (tty-type)
+                     ("xterm-256color" 'terminal-init-xterm)
+                     ("screen-256color" 'terminal-init-screen)
+                     (_ (ert-fail "未対応の端末検証条件です")))))
+    ;; 子プロセス用 TERM ではなく、実フレームの端末種別と初期化を照合する。
+    (should (eq terminal-initted expected)))
   (should (equal (lookup-key input-decode-map "\e[1;5A")
                  [C-up]))
   ;; <f9> (折りたたみ) は端末が送る CSI 20~ から復号できること
@@ -677,6 +689,27 @@ completing-read、Vertico、Consult、xref 履歴は実際の実装を使う。"
           (cancel-timer corfu-auto--timer)
           (corfu-quit))))))
 
+(ert-deftest my-test-tty-live-corfu-actual-selection-and-cancel ()
+  "実キーの候補往復・TAB/RET 確定・未選択 RET・中止で本文を保つ。"
+  :tags '(:tty-live)
+  (dolist (keys '("C-n TAB" "C-n C-n C-p RET" "RET" "C-g"))
+    (save-window-excursion
+      (with-temp-buffer
+        (switch-to-buffer (current-buffer))
+        (corfu-mode 1)
+        (setq-local completion-at-point-functions
+                    (list (lambda () (list (point-min) (point-max) '("alpha" "alpine")))))
+        (execute-kbd-macro (vconcat "al" (kbd "C-M-i")))
+        (unwind-protect
+            (progn
+              (should (member "alpha" corfu--candidates))
+              (condition-case nil (execute-kbd-macro (kbd keys)) (quit nil))
+              (should-not completion-in-region-mode)
+              (should (equal (buffer-string)
+                             ;; C-M-i が共通接頭辞 alp まで延ばした本文を維持する。
+                             (if (string-prefix-p "C-n" keys) "alpha" "alp"))))
+          (corfu-quit))))))
+
 ;; 候補の説明を tty 子フレームへ描画できること。フック登録の検査だけでは、
 ;; 説明の取得から popupinfo の子フレーム生成・表示までの経路の故障を検出できない
 (ert-deftest my-test-tty-live-corfu-popupinfo-frame ()
@@ -785,6 +818,12 @@ completing-read、Vertico、Consult、xref 履歴は実際の実装を使う。"
             (setq attempts (1+ attempts))
             (sit-for 0.1))
 
+          (my-test-live-guard-required-tests
+           '((my-test-live-guard . my-test-live-guard-rejects-missing-modules-and-tests)
+             (my-test-editing-live . my-test-editing-live-file-japanese-path)
+             (my-test-plugins-live . my-test-plugins-live-consult-yasnippet-fields)
+             (my-test-project-tools-live . my-test-project-tools-live-consult-project-search))
+           '(tag :tty-live))
           (setq stats (ert-run-tests-batch '(tag :tty-live)))
 
           (let ((expected-total
@@ -823,6 +862,10 @@ completing-read、Vertico、Consult、xref 履歴は実際の実装を使う。"
               (push (format "未許可の起動時警告があります: %d"
                             (length warnings))
                     failures)))
+
+          ;; sentinel/filter/timer の失敗は display-warning を通らない場合もある。
+          ;; 操作の assertion だけが通っても、裏で失敗していれば成功にしない。
+          (setq failures (append (my-test-live-guard-errors) failures))
 
           (setq failures (nreverse failures))
           (dolist (failure failures)

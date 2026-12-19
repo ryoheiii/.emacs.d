@@ -6,6 +6,7 @@ import platform
 import runpy
 import contextlib
 import io
+import json
 import re
 from unittest import mock
 import shutil
@@ -18,6 +19,45 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AuditShellTests(unittest.TestCase):
+    def run_lsp_reproducer(self, body):
+        """実ランナーの終端判定へ、成功・欠落・非同期失敗の出力を注入する。"""
+        self.stub('emacs', body)
+        for command in ('clang', 'clangd'):
+            self.stub(command, 'exit 0\n')
+        straight = self.root / 'straight'
+        bootstrap = straight / 'repos/straight.el/bootstrap.el'
+        bootstrap.parent.mkdir(parents=True)
+        bootstrap.write_text('')
+        return self.run_cmd(
+            'python3', str(ROOT / 'tests/performance/run-lsp-live.py'),
+            '--repo', str(ROOT), '--straight', str(straight),
+            '--emacs', str(self.bin / 'emacs'),
+            '--output-root', str(self.root / 'lsp-result'), '--lines', '100000')
+
+    def test_lsp_reproducer_requires_completion_marker(self):
+        result = self.run_lsp_reproducer('exit 0\n')
+        self.assertNotEqual(result.returncode, 0, '操作未完了の exit 0 を成功にした')
+
+    def test_lsp_reproducer_rejects_async_error_after_success(self):
+        result = self.run_lsp_reproducer(
+            "printf '%s\\n' 'LSP_LIVE success nil cpu=1.0' "
+            "'Error running timer: fixture failure'\n")
+        self.assertNotEqual(result.returncode, 0, '非同期エラーを成功にした')
+
+    def test_lsp_reproducer_rejects_warning_after_success(self):
+        result = self.run_lsp_reproducer(
+            "printf '%s\\n' 'LSP_LIVE success nil cpu=1.0' "
+            "'Warning (fixture): shutdown warning'\n")
+        self.assertNotEqual(result.returncode, 0, '終了時の警告を成功にした')
+        metrics = json.loads((self.root / 'lsp-result/metrics.json').read_text())
+        self.assertEqual(metrics['process_exit_code'], 0)
+        self.assertEqual(metrics['warnings'], ['Warning (fixture): shutdown warning'])
+
+    def test_lsp_reproducer_accepts_completed_operations(self):
+        result = self.run_lsp_reproducer(
+            "printf '%s\\n' 'LSP_LIVE success nil cpu=1.0'\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='emacs-audit-test-')
         self.addCleanup(self.tmp.cleanup)
