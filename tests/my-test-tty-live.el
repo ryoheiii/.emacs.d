@@ -24,6 +24,47 @@
 (when noninteractive
   (error "my-test-tty-live は実 pty 専用"))
 
+(defun my-test-tty-live--set-terminal-size (columns rows)
+  "実 PTY を COLUMNS 桁、ROWS 行へ変更し、Emacs への反映を待つ。"
+  ;; INFILE は Emacs 側で開く。子プロセスの /dev/tty 再 open に依存しない。
+  (should (zerop (call-process "stty" (terminal-name) nil nil
+                               "cols" (number-to-string columns)
+                               "rows" (number-to-string rows))))
+  (let ((attempts 0))
+    (while (and (< attempts 100)
+                (not (and (= (display-pixel-width) columns)
+                          (= (display-pixel-height) rows)
+                          (= (frame-width) columns))))
+      (redisplay t)
+      (sit-for 0.01)
+      (setq attempts (1+ attempts))))
+  ;; tty の1ピクセルは1文字。frame-height は装飾行を除くため使わない。
+  (should (= (display-pixel-width) columns))
+  (should (= (display-pixel-height) rows))
+  (should (= (frame-width) columns))
+  (redisplay t))
+
+(ert-deftest my-test-tty-live-terminal-size-roundtrip ()
+  "PTY 自体を 80 桁×24 行へ変更し、終了後は元の端末サイズへ戻す。"
+  :tags '(:tty-live)
+  (let ((width (display-pixel-width))
+        (height (display-pixel-height))
+        (tty (terminal-name)))
+    (save-window-excursion
+      (with-temp-buffer
+        (should (zerop (call-process "stty" tty t nil "size")))
+        (let ((original (buffer-string)))
+          (unwind-protect
+              (progn
+                (my-test-tty-live--set-terminal-size 80 24)
+                (erase-buffer)
+                (should (zerop (call-process "stty" tty t nil "size")))
+                (should (equal (string-trim (buffer-string)) "24 80")))
+            (my-test-tty-live--set-terminal-size width height))
+          (erase-buffer)
+          (should (zerop (call-process "stty" tty t nil "size")))
+          (should (equal (buffer-string) original)))))))
+
 ;;; 起動ライフサイクル
 (ert-deftest my-test-tty-live-learning-palette ()
   "端末キーから操作検索を開き、元の編集バッファで実行できること。"
@@ -47,31 +88,31 @@
 (ert-deftest my-test-tty-live-learning-which-key ()
   "日本語の候補を tty のウィンドウへ表示できること。"
   :tags '(:tty-live)
-  (let ((width (frame-width))
-        (height (frame-height)))
+  (let ((width (display-pixel-width))
+        (height (display-pixel-height)))
     (save-window-excursion
       (unwind-protect
           (progn
-            (set-frame-size (selected-frame) 80 24)
+            (my-test-tty-live--set-terminal-size 80 24)
             (which-key-show-keymap 'my/key-help-map t)
             (should (get-buffer-window which-key--buffer))
             (should-not (which-key--next-page-hint "C-c h"))
             (with-current-buffer which-key--buffer
               (should (string-match-p "操作を探す" (buffer-string)))))
         (which-key--hide-popup)
-        (set-frame-size (selected-frame) width height)))))
+        (my-test-tty-live--set-terminal-size width height)))))
 
 (ert-deftest my-test-tty-live-which-key-cpp-grouped ()
   "C-t の重複をまとめ、多数の同一コマンドがある ESC も端末幅に収まること。"
   :tags '(:tty-live)
-  (let ((width (frame-width))
-        (height (frame-height)))
+  (let ((width (display-pixel-width))
+        (height (display-pixel-height)))
     (save-window-excursion
       (unwind-protect
           (with-temp-buffer
             (switch-to-buffer (current-buffer))
             (c++-mode)
-            (set-frame-size (selected-frame) 80 24)
+            (my-test-tty-live--set-terminal-size 80 24)
             (should (eq (key-binding (kbd "C-t e")) 'my/lsp-find-callees))
             (should (eq (key-binding (kbd "C-t C-e")) 'my/lsp-find-callees))
             (dolist (prefix '("C-t" "ESC"))
@@ -90,7 +131,7 @@
                       (should (= (length (split-string text "呼び出し先を探す")) 2)))
                   (should (string-match-p "次の操作の数値引数を入力" text))))))
         (which-key--hide-popup)
-        (set-frame-size (selected-frame) width height)))))
+        (my-test-tty-live--set-terminal-size width height)))))
 
 (ert-deftest my-test-tty-live-init-loader-errors-empty ()
   :tags '(:tty-live)
@@ -107,29 +148,29 @@
 (ert-deftest my-test-tty-live-japanese-tab-menu ()
   "狭い端末でタブ操作の日本語説明を表示できること。"
   :tags '(:tty-live)
-  (let ((width (frame-width))
-        (height (frame-height)))
+  (let ((width (display-pixel-width))
+        (height (display-pixel-height)))
     (save-window-excursion
       (unwind-protect
           (progn
-            (set-frame-size (selected-frame) 80 24)
+            (my-test-tty-live--set-terminal-size 80 24)
             (which-key-show-keymap 'tab-bar-prefix-map t)
             (with-current-buffer which-key--buffer
               (should (string-match-p "次のタブへ移動" (buffer-string)))
               (should (string-match-p "タブを新規作成" (buffer-string)))))
         (which-key--hide-popup)
-        (set-frame-size (selected-frame) width height)))))
+        (my-test-tty-live--set-terminal-size width height)))))
 
 (ert-deftest my-test-tty-live-japanese-magit-menu ()
   "Git の日本語の入口が 80 桁の端末に収まること。"
   :tags '(:tty-live)
   (require 'magit)
-  (let ((width (frame-width))
-        (height (frame-height)))
+  (let ((width (display-pixel-width))
+        (height (display-pixel-height)))
     (save-window-excursion
       (unwind-protect
           (progn
-            (set-frame-size (selected-frame) 80 24)
+            (my-test-tty-live--set-terminal-size 80 24)
             (execute-kbd-macro (kbd "C-x M-g"))
             (with-current-buffer (get-buffer transient--buffer-name)
               (should (get-buffer-window (current-buffer)))
@@ -144,15 +185,15 @@
         ;; 終了時もコマンドループを通し、一時キーマップの解除まで完了する。
         (when (get-buffer-window transient--buffer-name)
           (execute-kbd-macro (kbd "C-g")))
-        (set-frame-size (selected-frame) width height)))))
+        (my-test-tty-live--set-terminal-size width height)))))
 
 (ert-deftest my-test-tty-live-japanese-submenus ()
   "80 桁の実メニューを表示し、全退出後に通常の編集へ戻れること。"
   :tags '(:tty-live)
   (require 'magit)
   (require 'copilot-chat-transient)
-  (let ((width (frame-width))
-        (height (frame-height))
+  (let ((width (display-pixel-width))
+        (height (display-pixel-height))
         (directory (make-temp-file "my-menu-git-" t)))
     (unwind-protect
         (let ((default-directory directory))
@@ -161,7 +202,7 @@
             (with-temp-buffer
               (rename-buffer "submenu-fixture" t)
               (switch-to-buffer (current-buffer))
-              (set-frame-size (selected-frame) 80 24)
+              (my-test-tty-live--set-terminal-size 80 24)
               ;; コマンドループ経由で初回の入口とその子メニューを開く。
               (dolist (entry '(("C-x M-g d" "未追加の差分")
                                ("C-x M-g D" "再表示")
@@ -223,7 +264,7 @@
                 (should (= (point) 3))))))
       (when (eq (key-binding (kbd "C-q")) 'transient-quit-all)
         (execute-kbd-macro (kbd "C-q")))
-      (set-frame-size (selected-frame) width height)
+      (my-test-tty-live--set-terminal-size width height)
       (delete-directory directory t))))
 
 (defconst my-test-tty-live--after-init-modes
