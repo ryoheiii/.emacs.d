@@ -9,11 +9,71 @@
 
 (require 'xref)
 (require 'subr-x)
+(require 'seq)
 
 (declare-function consult-xref "consult-xref")
 
 (defvar my/gtags-history nil "タグ検索のシンボル名履歴。")
 (defvar my/gtags-file-history nil "タグ検索のファイル名履歴。")
+(defvar my/gtags-definition-process nil
+  "共有出力バッファを所有する最新の定義検索プロセス。")
+
+;;; 非同期出力先の寿命
+(defun my/gtags-guard-output-sentinel (process)
+  "ggtags が返した PROCESS の sentinel を、出力先が生きている間だけ呼ぶ。
+出力バッファを閉じた後の終了通知は無視する。正常な callback のエラーは伝播する。"
+  ;; ggtags-global-output の filter は出力先の生存を確認するが、sentinel は
+  ;; 無条件に with-current-buffer を呼ぶため、検索中に閉じるとエラーになる。
+  ;; この関数が生成した process だけを包み、ほかの非同期処理には触れない。
+  (let ((sentinel (process-sentinel process)))
+    (set-process-sentinel
+     process (lambda (proc event)
+               (when (buffer-live-p (process-buffer proc))
+                 (funcall sentinel proc event)))))
+  process)
+
+(defun my/gtags-guard-definition-source (original &rest args)
+  "ORIGINAL を ARGS で呼び、最新の定義検索だけを要求元へ返す。"
+  ;; ggtags-show-definition の callback は出力先と別のソースバッファへ戻る。
+  ;; 上流は前の検索へ INT を送るだけで同じ出力を使う。終了が遅れても新しい
+  ;; 結果へ混ざらないよう、所有する旧検索だけを先に切り離して取り消す。
+  (let ((source (current-buffer))
+        (previous my/gtags-definition-process))
+    (setq my/gtags-definition-process nil)
+    (when (processp previous)
+      (let ((output (process-buffer previous)))
+        (when (and (buffer-live-p output)
+                   (eq output (get-buffer " *ggtags-definition*")))
+          (set-process-buffer previous nil)
+          (when (process-live-p previous) (interrupt-process previous))
+          (unless (get-buffer-process output)
+            (with-current-buffer output (erase-buffer))))))
+    (let* ((process (apply original args))
+           (output (process-buffer process))
+           (sentinel (process-sentinel process)))
+      (setq my/gtags-definition-process process)
+      (set-process-sentinel
+       process
+       (lambda (proc event)
+         (unwind-protect
+             (if (and (eq proc my/gtags-definition-process)
+                      (buffer-live-p source)
+                      ;; 定義検索以外が出力先を再利用した場合も、その出力は残す。
+                      (not (seq-some (lambda (other)
+                                       (and (not (eq other proc))
+                                            (process-live-p other)
+                                            (eq (process-buffer other) output)))
+                                     (process-list))))
+                 (funcall sentinel proc event)
+               (when (and (memq (process-status proc) '(exit signal))
+                          (buffer-live-p output)
+                          (eq output (process-buffer proc)))
+                 (set-process-buffer proc nil)
+                 (unless (get-buffer-process output) (kill-buffer output))))
+           (when (and (memq (process-status proc) '(exit signal))
+                      (eq proc my/gtags-definition-process))
+             (setq my/gtags-definition-process nil)))))
+      process)))
 
 ;;; global 直接実行エンジン
 

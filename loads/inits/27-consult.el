@@ -6,11 +6,27 @@
 
 ;; 遅延ロード先とプラットフォーム固有定義をコンパイラへ伝える。
 (declare-function migemo-get-pattern "migemo")
+(declare-function consult--async-p "consult" (fun))
 
 ;;; Consult - 多機能ミニバッファ補完
 (use-package consult
   :straight t
   :after vertico
+  :preface
+  (defun my/consult-guard-async-lifetime (original async body)
+    "ORIGINAL の検索中だけ ASYNC を使い、終了後の入力では再開しない。
+BODY の正常終了・quit・エラーを保ち、非同期でない補完はそのまま扱う。"
+    (if (not (consult--async-p async))
+        (funcall original async body)
+      (let ((active t))
+        (unwind-protect
+            (funcall original
+                     (lambda (action)
+                       (when active
+                         (when (eq action 'destroy) (setq active nil))
+                         (funcall async action)))
+                     body)
+          (setq active nil)))))
   :bind
   (("C-x f"   . consult-find)
    ("C-x C-r" . consult-recent-file)
@@ -40,6 +56,11 @@
   ;; Ricty Diminished Discord に italic バリアントがなく合成斜体でギザつくため無効化
   (consult-file ((t (:inherit font-lock-function-name-face :slant normal))))
   :config
+  ;; 終了直前の after-change timer が次のミニバッファを読み取っても、
+  ;; 破棄済みの検索や、既に閉じた検索元バッファへ戻らないようにする。
+  (unless (advice-member-p #'my/consult-guard-async-lifetime 'consult--with-async-f)
+    (advice-add 'consult--with-async-f :around #'my/consult-guard-async-lifetime))
+
   (defun my/consult-line-multi (&rest args)
     "1 文字から検索を開始する `consult-line-multi' ラッパー."
     (interactive "P")

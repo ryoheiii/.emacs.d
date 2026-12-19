@@ -9,6 +9,8 @@
 (defvar w32-pipe-read-delay)
 (defvar w32-pipe-buffer-size)
 (defvar w32-use-native-image-API)
+(declare-function face-remap-add-relative "face-remap")
+(declare-function face-remap-remove-relative "face-remap")
 
 ;;; 文字コード設定
 (set-language-environment "Japanese")
@@ -44,15 +46,20 @@
 (defvar my/mode-line-flash-timer nil
   "mode-line フラッシュの復元用タイマー。進行中は non-nil。")
 (defun my/flash-mode-line-on-save ()
-  "保存時に mode-line を一瞬光らせる。フラッシュ進行中の再入では元色を再取得しない。
+  "保存時に現在のバッファの mode-line を一瞬光らせる。
 idle 自動保存では光らせない。"
   (unless (or my/auto-save-visited-in-progress (timerp my/mode-line-flash-timer))
-    (let ((orig (face-background 'mode-line)))
-      (set-face-background 'mode-line "dark green")
+    (require 'face-remap)
+    ;; グローバル face の色を保存・復元すると、ベルによる色反転やテーマ変更と
+    ;; 終了順が交差した際に配色を壊す。表示中だけ相対 face を重ねる。
+    (let ((buffer (current-buffer))
+          (cookie (face-remap-add-relative 'mode-line :background "dark green")))
       (setq my/mode-line-flash-timer
             (run-with-idle-timer 0.1 nil
                                  (lambda ()
-                                   (set-face-background 'mode-line orig)
+                                   (when (buffer-live-p buffer)
+                                     (with-current-buffer buffer
+                                       (face-remap-remove-relative cookie)))
                                    (setq my/mode-line-flash-timer nil)))))))
 (add-hook 'after-save-hook #'my/flash-mode-line-on-save)
 

@@ -6,6 +6,7 @@
 
 (declare-function markdown-export "markdown-mode")
 (declare-function markdown-export-file-name "markdown-mode")
+(declare-function my/flyspell-text-setup "32-navigation")
 
 ;;; HTML 出力に使うファイル
 ;; Markdown 用のカスタム CSS ファイルのパス
@@ -95,7 +96,7 @@ mdh の実行失敗は *mdh* バッファに表示する。"
 
 (defun my/markdown-setup ()
   "Markdown バッファでスペルチェック、折り返し、見出し操作などを有効にする。"
-  (flyspell-mode  1)                   ; スペルチェック
+  (my/flyspell-text-setup)              ; 小さなバッファで辞書があるときにチェック
   (visual-line-mode 1)                 ; ソフト折り返し
   (display-line-numbers-mode 1)        ; 行番号
   (outline-minor-mode 1)               ; 見出し折りたたみ

@@ -7,6 +7,195 @@
 (require 'symbol-overlay)
 (require 'my-gtags)
 
+;;; タグ検索の非同期プロセス
+(defun my-test-audit--ggtags-output (action status callback &optional launch)
+  "実プロセスを STATUS で終了し、CALLBACK の実行中に発生したエラーを返す。
+ACTION が kill なら出力バッファを削除し、detach なら出力先だけを外す。"
+  (require 'ggtags)
+  (unless (executable-find "sh") (ert-skip "sh コマンドが必要です"))
+  (let ((buffer (generate-new-buffer " *ggtags-output-fixture*"))
+        (process-connection-type nil)
+        proc events errors)
+    (unwind-protect
+        (progn
+          ;; 入力を待たせ、バッファを閉じる順序を待ち時間に依存させない。
+          (let ((cmds (list "sh" "-c"
+                            (format "read -r value; printf '%%s\\n' \"$value\"; exit %d" status))))
+            (setq proc (if launch (funcall launch buffer cmds callback)
+                         (ggtags-global-output buffer cmds callback))))
+          (let ((sentinel (process-sentinel proc)))
+            ;; Emacs が message へ変換する前に記録し、非同期エラーを偽 PASS にしない。
+            (set-process-sentinel
+             proc (lambda (process event)
+                    (push event events)
+                    (condition-case err
+                        (funcall sentinel process event)
+                      (error (push err errors))))))
+          (pcase action
+            ('kill (kill-buffer buffer))
+            ('detach (set-process-buffer proc nil))
+            ((pred functionp) (funcall action buffer proc)))
+          (when (process-live-p proc)
+            (process-send-string proc "fixture-output\n"))
+          (cl-loop repeat 100
+                   while (or (process-live-p proc) (not events))
+                   do (accept-process-output proc 0.02))
+          (should-not (process-live-p proc))
+          (should events)
+          errors)
+      (when (and proc (process-live-p proc)) (delete-process proc))
+      (when (buffer-live-p buffer) (kill-buffer buffer)))))
+
+(ert-deftest my-test-audit-ggtags-output-live-buffer ()
+  "正常な出力先には本文と終了コードを渡す。失敗終了も callback へ届ける。"
+  :tags '(:audit)
+  (dolist (status '(0 7))
+    (let (calls)
+      (should-not
+       (my-test-audit--ggtags-output
+        nil status (lambda (code) (push (list code (buffer-string)) calls))))
+      (should (equal calls (list (list status "fixture-output\n")))))))
+
+(ert-deftest my-test-audit-ggtags-output-missing-buffer ()
+  "出力先の削除・解除後に終了しても、callback や sentinel エラーを発生させない。"
+  :tags '(:audit)
+  (dolist (action '(kill detach))
+    (let (called)
+      (should-not
+       (my-test-audit--ggtags-output action 0 (lambda (_) (setq called t))))
+      (should-not called))))
+
+(ert-deftest my-test-audit-ggtags-output-callback-error ()
+  "出力先が生きている場合の callback のエラーは握り潰さない。"
+  :tags '(:audit)
+  (should (equal (my-test-audit--ggtags-output
+                  nil 0 (lambda (_) (error "fixture-callback-error")))
+                 '((error "fixture-callback-error")))))
+
+(defun my-test-audit--ggtags-definition-process (source cmds callback &optional definition)
+  "SOURCE から定義表示を要求し、外部検索だけ CMDS のローカル処理に置く。
+DEFINITION が非 nil なら、その関数で検索結果を整形する。"
+  (let ((output (symbol-function 'ggtags-global-output)))
+    (cl-letf (((symbol-function 'ggtags-check-project) #'ignore)
+              ((symbol-function 'ggtags-find-project) #'ignore)
+              ((symbol-function 'ggtags-program-path) (lambda (_) "sh"))
+              ((symbol-function 'ggtags-sort-by-nearness-p) #'ignore)
+              ((symbol-function 'ggtags-global-output)
+               (lambda (buffer _cmds handler &optional cutoff)
+                 (funcall output buffer cmds handler cutoff))))
+      (with-current-buffer source
+        (let ((ggtags-get-definition-function
+               (or definition (lambda (_defs) "fixture-definition")))
+              (ggtags-print-definition-function callback))
+          (ggtags-show-definition "fixture"))))))
+
+(ert-deftest my-test-audit-ggtags-new-definition-finishes-before-old ()
+  "旧検索の停止が遅れても、新検索の結果だけを返し、旧出力を混ぜない。"
+  :tags '(:audit)
+  (require 'ggtags)
+  (skip-unless (executable-find "sh"))
+  (let ((source (generate-new-buffer " *ggtags-source-order*"))
+        (process-connection-type nil)
+        old new output calls events errors)
+    (cl-labels
+        ((observe (proc)
+           (let ((sentinel (process-sentinel proc)))
+             (set-process-sentinel
+              proc (lambda (process event)
+                     (push process events)
+                     (condition-case err
+                         (funcall sentinel process event)
+                       (error (push err errors))))))))
+      (unwind-protect
+          (progn
+            (setq old
+                  (my-test-audit--ggtags-definition-process
+                   source '("sh" "-c"
+                            "trap '' INT; printf '/fixture.c:1:int old(void) {}\n'; read -r value")
+                   (lambda (defs) (push (list 'old defs) calls)) #'identity))
+            (observe old)
+            ;; 出力を待つことで、INT を保留する trap の設定完了も確認する。
+            (cl-loop repeat 100
+                     while (with-current-buffer (process-buffer old) (= (buffer-size) 0))
+                     do (accept-process-output old 0.02))
+            (should (> (with-current-buffer (process-buffer old) (buffer-size)) 0))
+            (setq output (process-buffer old))
+            (setq new
+                  (my-test-audit--ggtags-definition-process
+                   source '("sh" "-c" "printf '/fixture.c:2:int new(void) {}\n'")
+                   (lambda (defs) (push (list 'new defs) calls)) #'identity))
+            (observe new)
+            (should (eq output (process-buffer new)))
+            (should-not (process-buffer old))
+            (should (process-live-p old))
+            (should (eq my/gtags-definition-process new))
+            (cl-loop repeat 100
+                     while (or (process-live-p new) (not (memq new events)))
+                     do (accept-process-output new 0.02))
+            (should (memq new events))
+            (should-not errors)
+            (should (equal calls '((new (("int new(void) {}" "fixture" "/fixture.c" 2))))))
+            (should-not my/gtags-definition-process)
+            (when (process-live-p old)
+              (process-send-string old "finish\n"))
+            (cl-loop repeat 100
+                     while (or (process-live-p old) (not (memq old events)))
+                     do (accept-process-output old 0.02))
+            (should (memq old events))
+            (should-not errors)
+            (should (equal calls '((new (("int new(void) {}" "fixture" "/fixture.c" 2)))))))
+        (dolist (proc (list old new))
+          (when (and proc (process-live-p proc)) (delete-process proc)))
+        (when (buffer-live-p source) (kill-buffer source))
+        (when (get-buffer " *ggtags-definition*")
+          (kill-buffer " *ggtags-definition*"))))))
+
+(ert-deftest my-test-audit-ggtags-definition-source-lifetime ()
+  "要求元を閉じた eldoc 完了は捨て、元が生きていればそこへ定義を表示する。"
+  :tags '(:audit)
+  (dolist (action '(nil kill))
+    (let (calls)
+      (should-not
+       (my-test-audit--ggtags-output
+        action 0 (lambda (text) (push (list text (buffer-name)) calls))
+        #'my-test-audit--ggtags-definition-process))
+      (should (equal calls
+                     (unless action '(("fixture-definition" " *ggtags-output-fixture*")))))
+      (should-not (get-buffer " *ggtags-definition*")))))
+
+(ert-deftest my-test-audit-ggtags-definition-callback-error ()
+  "ソースが生きているときの定義表示エラーも、非同期ラッパーで隠さない。"
+  :tags '(:audit)
+  (should (equal (my-test-audit--ggtags-output
+                  nil 0 (lambda (_) (error "fixture-definition-error"))
+                  #'my-test-audit--ggtags-definition-process)
+                 '((error "fixture-definition-error")))))
+
+(ert-deftest my-test-audit-ggtags-definition-preserves-reused-output ()
+  "要求元の生死にかかわらず、出力先を再利用した別プロセスのバッファを残す。"
+  :tags '(:audit)
+  (dolist (close-source '(nil t))
+    (let (output replacement called)
+      (unwind-protect
+          (progn
+            (should-not
+             (my-test-audit--ggtags-output
+              (lambda (source proc)
+                (setq output (process-buffer proc))
+                (when close-source (kill-buffer source))
+                (setq replacement
+                      (start-process "ggtags-replacement" output "sh" "-c" "read -r value"))
+                (set-process-query-on-exit-flag replacement nil))
+              0 (lambda (_) (setq called t)) #'my-test-audit--ggtags-definition-process))
+            (should-not called)
+            (should (buffer-live-p output))
+            (should (process-live-p replacement))
+            (should (eq (process-buffer replacement) output)))
+        (when replacement
+          (set-process-sentinel replacement #'ignore)
+          (delete-process replacement))
+        (when (buffer-live-p output) (kill-buffer output))))))
+
 (ert-deftest my-test-audit-gnus-theme-load ()
   :tags '(:audit)
   ;; 遅延ロード時にテーマと標準 face の継承が循環すると Emacs 31 は失敗する。
@@ -198,7 +387,8 @@
   (require 'flyspell)
   ;; 設定フックによる有効・無効の方針を検査し、外部辞書の有無に依存させない。
   (let ((ispell-program-name "my-test-missing-ispell"))
-    (cl-letf (((symbol-function 'flyspell-mode)
+    (cl-letf (((symbol-function 'executable-find) (lambda (_) "/fixture/spell"))
+              ((symbol-function 'flyspell-mode)
                (lambda (arg) (setq-local flyspell-mode (> arg 0)))))
       (with-temp-buffer
         (markdown-mode)
@@ -213,6 +403,140 @@
         (flyspell-mode 1)
         (my/flyspell-disable)
         (should-not flyspell-mode)))))
+
+(ert-deftest my-test-audit-large-source-skips-spell-process ()
+  "大きな C ソースは、モード変更のたびに辞書プロセスを起動しない。"
+  :tags '(:audit)
+  (dolist (size '(3001 1048576))
+    (with-temp-buffer
+      (insert "/*" (make-string size ?a) "*/\nint value;\n")
+      (cl-letf (((symbol-function 'flyspell-prog-mode)
+                 (lambda () (ert-fail "大きなソースで辞書を起動しました"))))
+        (c-mode)
+        ;; find-file-hook に頼ると、手動のモード切替で再び有効になる。
+        (c-mode)))))
+
+(ert-deftest my-test-audit-missing-spell-program ()
+  "外部辞書コマンドが無い環境でも C と Markdown の編集を開始できる。"
+  :tags '(:audit)
+  (require 'ispell)
+  (let ((ispell-program-name "my-test-missing-spell-program"))
+    (cl-letf (((symbol-function 'flyspell-prog-mode)
+               (lambda () (ert-fail "存在しない辞書で prog-mode を有効化しました")))
+              ((symbol-function 'flyspell-mode)
+               (lambda (arg)
+                 (when (> arg 0)
+                   (ert-fail "存在しない辞書で flyspell を有効化しました")))))
+      (with-temp-buffer (c-mode))
+      (with-temp-buffer (markdown-mode)))))
+
+(ert-deftest my-test-audit-source-spell-size-boundary ()
+  "辞書がある小さな C バッファのチェックと 3000 文字境界を維持する。"
+  :tags '(:audit)
+  (require 'ispell)
+  (let ((ispell-program-name "my-test-spell-program")
+        (find-executable (symbol-function 'executable-find)))
+    (dolist (size '(0 2999 3000 3001))
+      (with-temp-buffer
+        (insert-char ?\s size)
+        (let ((calls 0))
+          (cl-letf (((symbol-function 'executable-find)
+                     (lambda (command &rest args)
+                       (if (equal command "my-test-spell-program") "/fixture/spell"
+                         (apply find-executable command args))))
+                    ((symbol-function 'flyspell-prog-mode)
+                     (lambda () (cl-incf calls))))
+            (c-mode))
+          (should (= calls (if (<= size 3000) 1 0))))))))
+
+(defmacro my-test-audit--with-spell-engine (&rest body)
+  "辞書プロセスだけを隔離し、実際の minor-mode と変更フックで BODY を実行する。"
+  (declare (indent 0) (debug t))
+  `(progn
+     (require 'flyspell)
+     (require 'markdown-mode)
+     (let ((ispell-program-name "my-test-spell-program")
+           (find-executable (symbol-function 'executable-find)))
+       (cl-letf (((symbol-function 'executable-find)
+                  (lambda (command &rest args)
+                    (if (equal command "my-test-spell-program") "/fixture/spell"
+                      (apply find-executable command args))))
+                 ((symbol-function 'flyspell--mode-on) #'ignore))
+         ,@body))))
+
+(ert-deftest my-test-audit-auto-spell-stops-on-growth ()
+  "空から自動開始した C/Markdown は、実際の挿入で 3001 文字になると停止する。"
+  :tags '(:audit)
+  (my-test-audit--with-spell-engine
+    (dolist (mode '(c-mode markdown-mode))
+      (with-temp-buffer
+        (funcall mode)
+        (should flyspell-mode)
+        (insert-char ?a 3001)
+        (should-not flyspell-mode)
+        ;; 縮小だけでは、編集のたびに辞書を再起動しない。
+        (erase-buffer)
+        (should-not flyspell-mode)))))
+
+(ert-deftest my-test-audit-auto-spell-growth-boundary ()
+  "自動チェックは 3000 文字まで維持し、その次の 1 文字で停止する。"
+  :tags '(:audit)
+  (my-test-audit--with-spell-engine
+    (dolist (mode '(c-mode markdown-mode))
+      (with-temp-buffer
+        (funcall mode)
+        (insert-char ?a 3000)
+        (should flyspell-mode)
+        (insert "a")
+        (should-not flyspell-mode)))))
+
+(ert-deftest my-test-audit-auto-spell-respects-manual-toggle ()
+  "自動開始後の明示的な on/off は、後の入力で自動制御に上書きされない。"
+  :tags '(:audit)
+  (my-test-audit--with-spell-engine
+    (dolist (mode '(c-mode markdown-mode))
+      (dolist (arg '(1 -1))
+        (with-temp-buffer
+          (funcall mode)
+          (should flyspell-mode)
+          ;; 既に on でも、明示的な on は利用者が選んだ状態として扱う。
+          (flyspell-mode arg)
+          (should-not (bound-and-true-p my/flyspell-auto-enabled))
+          (insert-char ?a 3001)
+          (should (eq (not (null flyspell-mode)) (> arg 0))))))))
+
+(ert-deftest my-test-audit-auto-spell-major-mode-cleanup ()
+  "モードを切り替えると自動状態を解放し、新モードの手動チェックに干渉しない。"
+  :tags '(:audit)
+  (my-test-audit--with-spell-engine
+    (dolist (mode '(c-mode markdown-mode))
+      (with-temp-buffer
+        (funcall mode)
+        (should (bound-and-true-p my/flyspell-auto-enabled))
+        (insert "typo")
+        (let ((overlay (make-overlay (point-min) (point-max))))
+          (overlay-put overlay 'flyspell-overlay t)
+          (fundamental-mode)
+          ;; 通常の OFF を通し、旧モードの誤字表示まで片付ける。
+          (should-not (overlay-buffer overlay)))
+        (should-not (bound-and-true-p my/flyspell-auto-enabled))
+        (should-not (memq #'my/flyspell-stop-auto-on-growth after-change-functions))
+        (flyspell-mode 1)
+        (insert-char ?a 3001)
+        (should flyspell-mode)))))
+
+(ert-deftest my-test-audit-auto-spell-failed-start-is-unmanaged ()
+  "Flyspell が起動エラーを内部処理した場合は、自動開始済みと記録しない。"
+  :tags '(:audit)
+  (my-test-audit--with-spell-engine
+    (cl-letf (((symbol-function 'flyspell--mode-on)
+               (lambda (&rest _) (error "fixture: 辞書の起動失敗"))))
+      (dolist (mode '(c-mode markdown-mode))
+        (with-temp-buffer
+          (funcall mode)
+          (should-not flyspell-mode)
+          (should-not (bound-and-true-p my/flyspell-auto-enabled))
+          (should-not (memq #'my/flyspell-stop-auto-on-growth after-change-functions)))))))
 
 (ert-deftest my-test-audit-markdown-export-command ()
   :tags '(:audit)

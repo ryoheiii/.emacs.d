@@ -12,6 +12,8 @@
 (declare-function python-nav-beginning-of-defun "python")
 (declare-function symbol-overlay-get-symbol "symbol-overlay")
 (declare-function my/safe-irony-completion-at-point "31-editing")
+(declare-function my/gtags-guard-output-sentinel "my-gtags")
+(declare-function my/gtags-guard-definition-source "my-gtags" (original &rest args))
 
 ;;; コード編集関連
 ;;;; Google C Style - Google の C スタイルガイドを適用
@@ -201,6 +203,10 @@ irony 本体の `irony--locate-server-executable' と同じ探索経路を使う
   (ggtags-highlight-tag nil)          ; パフォーマンス: カーソル位置のタグハイライト無効化
   :config
   (require 'my-gtags)
+  (unless (advice-member-p #'my/gtags-guard-output-sentinel 'ggtags-global-output)
+    (advice-add 'ggtags-global-output :filter-return #'my/gtags-guard-output-sentinel))
+  (unless (advice-member-p #'my/gtags-guard-definition-source 'ggtags-show-definition)
+    (advice-add 'ggtags-show-definition :around #'my/gtags-guard-definition-source))
   (require 'my-lsp-nav))
 
 ;;; 複数編集
