@@ -1,6 +1,6 @@
 ;;; my-test-cpp-lane.el --- 文法レーンと必須テストの検証 -*- lexical-binding: t; -*-
 ;;; Commentary:
-;; 文法の有無により排他的なテストだけを skip 可能とし、想定外 skip を検出する。
+;; 文法や外部ツールの有無で必要な skip だけを許可し、想定外 skip を検出する。
 ;;; Code:
 (require 'ert)
 (require 'cl-lib)
@@ -28,7 +28,9 @@
                               my-test-cpp-config-gtags-cache-real-refresh
                               my-test-cpp-config-lsp-workspace-symbol-real-gtags-regexp))
                           (unless (executable-find "clangd")
-                            '(my-test-cpp-config-lsp-live-clangd)))))
+                            '(my-test-cpp-config-lsp-live-clangd))
+                          (unless (executable-find "python3")
+                            '(my-test-cpp-config-lsp-timeout-real-jsonrpc)))))
     (unless (member lane '("auto" "with" "without")) (error "不正な文法レーン"))
     (when (equal lane "with")
       (unless (and ready (my/treesit-cc-grammar-ready-p 'c))
@@ -46,5 +48,38 @@
                    (not (memq (ert-test-name test) allowed)))
           (error "予期しない skip: %s" (ert-test-name test))))
       (kill-emacs (if (zerop (ert-stats-completed-unexpected stats)) 0 1)))))
+
+(ert-deftest my-test-cpp-lane-python-skip-policy ()
+  "Python が無いときだけ対応する skip を許可し、他の skip は失敗にする。"
+  :tags '(:cpp-config)
+  (dolist (case '((nil my-test-cpp-config-lsp-timeout-real-jsonrpc t)
+                  (t my-test-cpp-config-lsp-timeout-real-jsonrpc nil)
+                  (nil my-test-cpp-lane-unexpected-skip nil)))
+    (let* ((python-available (nth 0 case))
+           (skipped (nth 1 case))
+           (allowed (nth 2 case))
+           (selected
+            (append
+             (mapcar (lambda (name) (make-ert-test :name name :body #'ignore))
+                     (append my-test-cpp-lane--ts-tests my-test-cpp-lane--cc-tests))
+             (list (make-ert-test :name skipped :body #'ignore
+                                  :most-recent-result
+                                  (make-ert-test-skipped :condition '(ert-test-skipped)
+                                                         :backtrace nil :infos nil)))))
+           exit-status)
+      ;; ERT の再帰実行を避け、レーンの実際の許可判定と終了コードだけを通す。
+      (cl-letf (((symbol-function 'getenv) (lambda (&rest _) "without"))
+                ((symbol-function 'my/treesit-cc-grammar-ready-p) (lambda (&rest _) nil))
+                ((symbol-function 'executable-find)
+                 (lambda (name &rest _)
+                   (and python-available (equal name "python3") "/fixture/python3")))
+                ((symbol-function 'ert-select-tests) (lambda (&rest _) selected))
+                ((symbol-function 'ert-run-tests-batch) (lambda (&rest _) nil))
+                ((symbol-function 'ert-stats-completed-unexpected) (lambda (_) 0))
+                ((symbol-function 'kill-emacs) (lambda (status &rest _) (setq exit-status status))))
+        (if allowed
+            (progn (my-test-cpp-lane-run) (should (eql exit-status 0)))
+          (let ((error (should-error (my-test-cpp-lane-run))))
+            (should (string-match-p "予期しない skip" (error-message-string error)))))))))
 (provide 'my-test-cpp-lane)
 ;;; my-test-cpp-lane.el ends here
