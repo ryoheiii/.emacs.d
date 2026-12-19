@@ -10,6 +10,8 @@
 (declare-function eglot--signal-textDocument/didChange "eglot")
 (defvar eglot-inlay-hints-mode)
 (defvar eglot-ignored-server-capabilities)
+(declare-function my/eglot-imenu-cache-ranges "my-eglot-imenu" (orig symbols))
+(declare-function my/eglot-imenu-cached-range "my-eglot-imenu" (orig range &optional markers))
 (defvar imenu--index-alist)
 (defvar my/auto-save-visited-in-progress)
 
@@ -192,6 +194,12 @@ eglot 未管理のバッファでは `user-error'。"
   :config
   (unless (advice-member-p #'my/eglot-imenu-keep-index 'eglot-imenu)
     (advice-add 'eglot-imenu :around #'my/eglot-imenu-keep-index))
+  ;; 大きな関数索引の行走査を共有する。内部変換が無い版は通常経路を保つ。
+  (when (and (fboundp 'eglot--imenu-DocumentSymbol)
+             (fboundp 'eglot-range-region))
+    (require 'my-eglot-imenu)
+    (advice-add 'eglot--imenu-DocumentSymbol :around #'my/eglot-imenu-cache-ranges)
+    (advice-add 'eglot-range-region :around #'my/eglot-imenu-cached-range))
   ;; clangd 起動引数 (Doom :lang cc 準拠)。--header-insertion=never は補完確定時の
   ;; #include 自動挿入を止めるために必須 (使用感維持)。--clang-tidy は診断が増えるため不採用。
   ;; --limit-references=0 は参照検索 (C-t u / C-t c の LSP 経路) の既定上限 1000 件を外す。

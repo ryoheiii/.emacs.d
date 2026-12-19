@@ -272,6 +272,7 @@ test-cpp-config: | prepare-straight
 	@set -eu; \
 	$(prepare_test_root) \
 	$(EMACS) $(EMACS_TEST_OPTIONS) \
+		-L "$(TESTS_DIR)" \
 		-l "$$test_root/early-init.el" \
 		-l "$$test_root/init.el" \
 		-l "$(TESTS_DIR)/my-test-startup.el" \

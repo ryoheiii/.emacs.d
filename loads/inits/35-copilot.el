@@ -8,6 +8,7 @@
 ;; 環境が揃わない場合は段階的に縮退する (C/C++ の三段フォールバックと同じ方針)。
 ;;   auto で Node.js が無い  → 宣言をロードしない（クローンも行わない）
 ;;   language server が無い  → copilot-mode を有効化しない (M-x copilot-install-server)
+;;   本文が送信上限以上     → 自動有効化しない（手動の C-c j m は利用者の判断で使う）
 ;; パッケージが有効な環境では C-c j m (copilot-mode) で現在のバッファだけ切り替える。
 ;; Chat モデル変更: C-c J m (copilot-chat-set-model) で切り替え
 
@@ -15,6 +16,9 @@
 
 ;; 遅延ロード先とプラットフォーム固有定義をコンパイラへ伝える。
 (declare-function my/copilot--extend-jsonrpc-timeout "35-copilot")
+(defvar copilot-max-char)
+(defvar-local my/copilot-auto-enabled nil
+  "設定フックによって Copilot を自動開始した場合に non-nil。")
 
 ;;; 設定グループとトグル
 (defgroup my/copilot nil
@@ -103,7 +107,8 @@ copilot 本体をロードせずに判定するため、`copilot-server-executab
   (use-package copilot
     :straight (:host github :repo "copilot-emacs/copilot.el"
                      :files ("*.el" (:exclude "copilot-chat.el")))
-    :hook (prog-mode . my/copilot-maybe-enable)
+    :hook ((prog-mode . my/copilot-maybe-enable)
+           (copilot-mode . my/copilot-manual-toggle))
     :bind (;; copilot-mode OFF 時もトグルできるようグローバルに配置
            ("C-c j m" . copilot-mode)                             ; モード ON/OFF
            :map copilot-mode-map
@@ -129,17 +134,46 @@ copilot 本体をロードせずに判定するため、`copilot-server-executab
     ;; 日常的に扱うため上限を 10 倍にする。didOpen の実送信 (本文取得 + 通知) は
     ;; バッファごとに 1 回で、実測 106KB で 0.02 秒、560KB で 0.27 秒、
     ;; 上限付近の 997KB で 0.36 秒 (2026-10-22, WSL2)。
+    ;; 上限以上は my/copilot-maybe-enable で自動有効化を避ける。
     ;; 無制限 (-1) にしないのは .log が c-mode に割り当てられており、
     ;; 巨大なログをそのまま送ってしまうため。
     (copilot-max-char 1000000)
     (copilot-install-dir my/copilot-install-dir)                   ; language server の保存先
-    :init
+    :preface
+    (defvar my/copilot--automatic-toggle nil)
+    (defun my/copilot-manual-toggle ()
+      "手動切替後は、自動開始用のサイズ制限を適用しない。"
+      (unless my/copilot--automatic-toggle
+        (setq my/copilot-auto-enabled nil)
+        (remove-hook 'after-change-functions #'my/copilot-stop-if-large t)))
+    (defun my/copilot-stop-if-large (&rest _)
+      "自動開始した本文が上限へ達したら停止し、再接続時の切り詰めを防ぐ。"
+      (when (and my/copilot-auto-enabled (>= copilot-max-char 0)
+                 (>= (buffer-size) copilot-max-char))
+        (setq my/copilot-auto-enabled nil)
+        (remove-hook 'after-change-functions #'my/copilot-stop-if-large t)
+        (let ((my/copilot--automatic-toggle t))
+          (copilot-mode -1))))
     (defun my/copilot-maybe-enable ()
-      "language server が導入済みの環境でだけ `copilot-mode' を有効にする.
+      "導入済みで本文を切り詰めずに送れるときだけ `copilot-mode' を有効にする.
 未導入のまま有効化すると `copilot--start-server' が user-error を送出し、
-prog-mode のバッファを開くたびにエラーになる。導入は M-x copilot-install-server。"
+prog-mode のバッファを開くたびにエラーになる。導入は M-x copilot-install-server。
+上限以上では自動起動を避け、自動開始後の増加でも停止する。
+手動の C-c j m はそのまま利用できる。"
+      ;; 上流は point-max と上限を比較するため、サイズが上限と等しい場合も
+      ;; 切り詰め警告になる。buffer-size は narrowing の外も含めて判定する。
       (when (my/copilot-server-available-p)
-        (copilot-mode 1)))
+        ;; :custom の遅延設定はパッケージのロード時に反映される。
+        ;; 未導入なら従来どおりロードせず、導入済みの場合だけ上限を参照する。
+        (require 'copilot)
+        (when (or (< copilot-max-char 0)
+                  (< (buffer-size) copilot-max-char))
+          (let ((my/copilot--automatic-toggle t))
+            (copilot-mode 1))
+          (when (bound-and-true-p copilot-mode)
+            (setq my/copilot-auto-enabled t)
+            ;; track-changes の変更通知を完了してから unregister する。
+            (add-hook 'after-change-functions #'my/copilot-stop-if-large 90 t)))))
     :config
     ;; WSL2 環境では Language Server の起動が遅いためタイムアウトを延長
     ;; copilot--request はマクロのため advice 不可 → jsonrpc-request を advice し

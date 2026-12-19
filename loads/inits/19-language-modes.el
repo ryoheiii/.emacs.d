@@ -10,6 +10,7 @@
 (declare-function outline-cycle "outline")
 (declare-function outline-cycle-buffer "outline")
 (declare-function outline-back-to-heading "outline")
+(declare-function treesit-ready-p "treesit" (language &optional quiet))
 (defvar c-ts-indent-offset)
 (defvar treesit-outline-predicate)
 
@@ -130,22 +131,31 @@ treesit-language-available-p は treesit.el をロードせず警告も出さな
        (treesit-language-available-p lang)))
 
 (defun my/treesit-cc-ready-p (lang)
-  "LANG で ts モードを使ってよいなら non-nil."
-  (and my/use-treesit-for-cc (my/treesit-cc-grammar-ready-p lang)))
+  "現在バッファ全体で LANG の ts モードが使えるなら non-nil."
+  (and my/use-treesit-for-cc
+       (my/treesit-cc-grammar-ready-p lang)
+       ;; 起動時の remap 登録は文法だけを見る。モードを選ぶこの時点で初めて
+       ;; treesit.el を読み、上流のバイト数上限も尊重する。上限超で ts モードに
+       ;; 入ると警告が出るうえ解析が有効にならないので、cc-mode へ戻す。
+       (progn
+         (require 'treesit)
+         (save-restriction
+           (widen)
+           (treesit-ready-p lang t)))))
 
 ;; auto-mode から呼ばれる振り分け関数（組み込みの c-or-c++-mode と同じ形）。
 ;; 可用性はここで毎回判定するため、`my/use-treesit-for-cc' を後から nil にしても効く。
 (defun my/c-mode-dispatch ()
   "文法が使える実 C ソースなら `c-ts-mode'、それ以外は `c-mode' にする。"
   (interactive)
-  (if (and (my/treesit-cc-ready-p 'c) (my/cc-real-source-p))
+  (if (and (my/cc-real-source-p) (my/treesit-cc-ready-p 'c))
       (c-ts-mode)
     (c-mode)))
 
 (defun my/c++-mode-dispatch ()
   "文法が使える実 C++ ソースなら `c++-ts-mode'、それ以外は `c++-mode' にする。"
   (interactive)
-  (if (and (my/treesit-cc-ready-p 'cpp) (my/cc-real-source-p))
+  (if (and (my/cc-real-source-p) (my/treesit-cc-ready-p 'cpp))
       (c++-ts-mode)
     (c++-mode)))
 

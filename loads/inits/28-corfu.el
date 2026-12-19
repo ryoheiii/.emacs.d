@@ -38,7 +38,9 @@
    (lambda ()
      (not (or (bound-and-true-p mct--active)
               (bound-and-true-p vertico--input)
-              (eq (current-local-map) read-passwd-map)
+              ;; read-passwd は遅延ロード。通常の compile 等から先に来ても安全に判定する。
+              (and (boundp 'read-passwd-map)
+                   (eq (current-local-map) read-passwd-map))
               (eq (current-local-map) minibuffer-local-map)))))
   :config
   ;; c-mode などの一部のモードではタブに `c-indent-line-or-region` が割り当てられているので、
@@ -55,6 +57,8 @@
 (use-package corfu-terminal
   :straight (:type git :repo "https://codeberg.org/akib/emacs-corfu-terminal.git")
   :commands corfu-terminal-mode
+  ;; コンパイル時の先読みも避ける。Emacs 31 ではロードだけで不要警告が出る。
+  :no-require t
   :init
   (unless (featurep 'tty-child-frames)
     (corfu-terminal-mode +1)))
@@ -73,6 +77,24 @@
   :straight t
   :hook ((emacs-lisp-mode . my/set-elisp-capf)
          (after-init . my/global-capf))
+  :custom
+  (cape-dabbrev-buffer-function #'my/cape-dabbrev-buffers)
+  :preface
+  (defcustom my/cape-dabbrev-max-buffer-size (* 10 1024 1024)
+    "Cape の単語補完で検索する他バッファの文字数上限。nil なら無制限。
+10 万行程度の C ファイルも既定で候補元に含める。現在バッファは制限しない。"
+    :type '(choice (const :tag "無制限" nil) natnum)
+    :group 'cape)
+  (defun my/cape-dabbrev-buffers ()
+    "現在バッファと、同じモードで文字数上限未満の他バッファを返す。"
+    ;; Cape は明示したバッファ一覧を検索し、dabbrev-friend-buffer-function を
+    ;; 通らない。公開の選択関数で絞り込み、巨大なソースを開いた際の全走査を避ける。
+    (let ((current (current-buffer)))
+      (seq-filter (lambda (buffer)
+                    (or (eq buffer current)
+                        (null my/cape-dabbrev-max-buffer-size)
+                        (< (buffer-size buffer) my/cape-dabbrev-max-buffer-size)))
+                  (cape-same-mode-buffers))))
   :config
   ;; 全モード共通の補完関数
   (defun my/global-capf ()
@@ -98,7 +120,7 @@
             (lambda ()
               (add-hook 'completion-at-point-functions #'cape-elisp-symbol nil t)))
 
-  ;; dabbrev が候補を探す他バッファを 1 MiB 未満に限定する。
+  ;; 通常の dabbrev (M-/) も他バッファを 1 Mi 文字未満に限定する。
   (setq dabbrev-friend-buffer-function (lambda (other-buffer)
                                          (< (buffer-size other-buffer) (* 1024 1024)))))
 
