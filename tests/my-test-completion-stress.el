@@ -1,0 +1,247 @@
+;;; my-test-completion-stress.el --- 補完の大容量バッファ回帰テスト -*- lexical-binding: t; -*-
+;;; Commentary:
+;; 実際の CAPF を通して、検索対象の上限と通常の候補を検証する。
+
+;;; Code:
+
+(require 'ert)
+(require 'cl-lib)
+
+(ert-deftest my-test-completion-stress-minibuffer-before-password-library ()
+  "パスワード機能の初回ロード前も通常の入力を開き、機密入力では補完しない。"
+  :tags '(:completion-stress)
+  (require 'corfu)
+  (let ((was-bound (boundp 'read-passwd-map))
+        (old (and (boundp 'read-passwd-map) read-passwd-map))
+        (mct--active nil)
+        (vertico--input nil))
+    (unwind-protect
+        (with-temp-buffer
+          (makunbound 'read-passwd-map)
+          (use-local-map minibuffer-local-map)
+          (should-not (funcall global-corfu-minibuffer))
+          (use-local-map (make-sparse-keymap))
+          (should (funcall global-corfu-minibuffer))
+          (setq read-passwd-map (current-local-map))
+          (should-not (funcall global-corfu-minibuffer)))
+      (if was-bound (setq read-passwd-map old) (makunbound 'read-passwd-map)))))
+
+(ert-deftest my-test-completion-stress-copilot-absent-server ()
+  "未導入時は Copilot をロードせず、未定義の遅延設定も参照しない。"
+  :tags '(:completion-stress)
+  (skip-unless (my/copilot-available-p))
+  (let ((was-bound (boundp 'copilot-max-char))
+        (old (and (boundp 'copilot-max-char) copilot-max-char)))
+    (unwind-protect
+        (progn
+          (makunbound 'copilot-max-char)
+          (cl-letf (((symbol-function 'my/copilot-server-available-p) (lambda () nil))
+                    ((symbol-function 'require)
+                     (lambda (&rest _) (ert-fail "未導入時にパッケージをロードした"))))
+            (my/copilot-maybe-enable)))
+      (if was-bound (setq copilot-max-char old) (makunbound 'copilot-max-char)))))
+
+(ert-deftest my-test-completion-stress-copilot-automatic-size-limit ()
+  "上限境界と narrowing 下でも、切り詰めを伴う Copilot 自動起動を避ける。"
+  :tags '(:completion-stress)
+  (skip-unless (my/copilot-available-p))
+  (require 'copilot)
+  (pcase-dolist (`(,limit ,size ,enable)
+                '((16 0 t) (16 15 t) (16 16 nil) (16 17 nil)
+                  (0 0 nil) (-1 32 t) (1000000 1000001 nil)))
+    (with-temp-buffer
+      (let ((copilot-max-char limit)
+            (copilot-max-char-warning-disable nil)
+            calls warnings)
+        (setq buffer-file-name (expand-file-name "completion-stress.cpp"
+                                                 temporary-file-directory))
+        (insert-char ?あ size)
+        ;; 見えている範囲が小さくても本文全体の大きさで判断する。
+        (narrow-to-region (point) (point))
+        (cl-letf (((symbol-function 'my/copilot-server-available-p) (lambda () t))
+                  ((symbol-function 'copilot-mode)
+                   (lambda (arg)
+                     (push arg calls)
+                     ;; 実送信する本文だけを取得し、接続と通信は行わない。
+                     (should (= (length (copilot--get-source)) size))))
+                  ((symbol-function 'display-warning)
+                   (lambda (&rest warning) (push warning warnings))))
+          (my/copilot-maybe-enable)
+          (should (equal calls (and enable '(1))))
+          (should-not warnings))))))
+
+(ert-deftest my-test-completion-stress-copilot-growth-stops-before-reconnect ()
+  "自動開始後に上限を越えたら停止し、再接続で本文を切り詰めない。"
+  :tags '(:completion-stress)
+  (skip-unless (my/copilot-available-p))
+  (require 'copilot)
+  (with-temp-buffer
+    (let ((copilot-max-char 16)
+          (copilot--opened-buffers nil)
+          notifications warnings)
+      (setq buffer-file-name (expand-file-name "completion-growth.cpp"
+                                               temporary-file-directory))
+      (insert "int value;")
+      (cl-letf (((symbol-function 'my/copilot-server-available-p) (lambda () t))
+                ((symbol-function 'copilot--workspace-root) (lambda () nil))
+                ((symbol-function 'copilot--connection-alivep) (lambda () nil))
+                ((symbol-function 'copilot--start-server) #'ignore)
+                ((symbol-function 'jsonrpc-notify)
+                 (lambda (_connection method params)
+                   (push (cons method params) notifications)))
+                ((symbol-function 'display-warning)
+                 (lambda (&rest warning) (push warning warnings))))
+        (unwind-protect
+            (progn
+              (my/copilot-maybe-enable)
+              (should copilot-mode)
+              (should (equal (plist-get (plist-get (cdar notifications) :textDocument)
+                                         :text)
+                             "int value;"))
+              (insert "\nint another_value;")
+              (should (> (buffer-size) copilot-max-char))
+              (should-not copilot-mode)
+              (should-not copilot--track-changes-id)
+              ;; サーバー再起動で opened 状態を失っても、自動では再送しない。
+              (setq copilot--opened-buffers nil)
+              (my/copilot-maybe-enable)
+              (should-not copilot-mode)
+              (should (= (cl-count 'textDocument/didOpen notifications :key #'car) 1))
+              (should-not warnings))
+          (copilot-mode -1))))))
+
+(ert-deftest my-test-completion-stress-copilot-manual-and-unlimited-growth ()
+  "手動有効化と無制限設定は、編集中の自動サイズ停止を受けない。"
+  :tags '(:completion-stress)
+  (skip-unless (my/copilot-available-p))
+  (require 'copilot)
+  (dolist (manual '(nil t))
+    (with-temp-buffer
+      (let ((copilot-max-char (if manual 16 -1))
+            (copilot--opened-buffers nil))
+        (setq buffer-file-name (expand-file-name "manual-growth.c" temporary-file-directory))
+        (insert "int n;")
+        (cl-letf (((symbol-function 'my/copilot-server-available-p) (lambda () t))
+                  ((symbol-function 'copilot--workspace-root) (lambda () nil))
+                  ((symbol-function 'copilot--connection-alivep) (lambda () nil))
+                  ((symbol-function 'copilot--start-server) #'ignore)
+                  ((symbol-function 'jsonrpc-notify) #'ignore))
+          (unwind-protect
+              (progn
+                (my/copilot-maybe-enable)
+                (should copilot-mode)
+                (when manual (copilot-mode 1))
+                (insert-char ?あ 32)
+                (should copilot-mode)
+                (copilot-mode -1)
+                (insert-char ?x 32)
+                (should-not copilot-mode))
+            (copilot-mode -1)))))))
+
+(ert-deftest my-test-completion-stress-native-tty-byte-compile ()
+  "tty 子フレーム対応環境ではコンパイル時も旧描画拡張を先読みしない。"
+  :tags '(:completion-stress)
+  (skip-unless (featurep 'tty-child-frames))
+  (require 'bytecomp)
+  (let* ((output (make-temp-file "corfu-compile-" nil ".elc"))
+         (byte-compile-dest-file-function (lambda (_) output))
+         (byte-compile-error-on-warn t)
+         warnings)
+    (unwind-protect
+        (cl-letf (((symbol-function 'display-warning)
+                   (lambda (&rest warning) (push warning warnings))))
+          (should (byte-compile-file (my-set-loads "inits/28-corfu.el")))
+          (should-not warnings)
+          (should-not (featurep 'corfu-terminal)))
+      (delete-file output))))
+
+(defun my-test-completion-stress--candidates ()
+  "現在位置で Cape の実 CAPF が返す全候補を取得する。"
+  (pcase-let ((`(,beg ,end ,table . ,_) (cape-dabbrev)))
+    (all-completions (buffer-substring-no-properties beg end) table)))
+
+(ert-deftest my-test-completion-stress-dabbrev-large-other-buffers ()
+  "多数の同一モードバッファから、大容量だけを除いて実候補を生成する。"
+  :tags '(:completion-stress)
+  (require 'cape)
+  (let ((my/cape-dabbrev-max-buffer-size (* 1024 1024))
+        buffers)
+    (unwind-protect
+        (with-temp-buffer
+          ;; 他のテストや通常バッファを候補元へ混入させない。
+          (setq major-mode 'my-test-completion-stress-mode)
+          (dotimes (i 64)
+            (let ((buffer (generate-new-buffer " completion-stress")))
+              (push buffer buffers)
+              (with-current-buffer buffer
+                (setq major-mode 'my-test-completion-stress-mode)
+                (insert (format "auditcandidateSmall%d " i)))))
+          (dolist (size (list (1- (* 1024 1024)) (* 1024 1024)
+                             (* 4 1024 1024)))
+            (let ((buffer (generate-new-buffer " completion-stress-large")))
+              (push buffer buffers)
+              (with-current-buffer buffer
+                (setq major-mode 'my-test-completion-stress-mode)
+                (insert (format "auditcandidateSize%d " size))
+                (insert-char ?\s (- size (buffer-size))))))
+          (insert "auditcandidateLocal auditcandidate")
+          (let ((candidates (my-test-completion-stress--candidates)))
+            (should (member "auditcandidateLocal" candidates))
+            (dotimes (i 64)
+              (should (member (format "auditcandidateSmall%d" i) candidates)))
+            (should (member "auditcandidateSize1048575" candidates))
+            (should-not (member "auditcandidateSize1048576" candidates))
+            (should-not (member "auditcandidateSize4194304" candidates))))
+      (mapc #'kill-buffer buffers))))
+
+(ert-deftest my-test-completion-stress-dabbrev-100k-other-buffer ()
+  "通常の 10 万行ファイルにしか無い識別子も、別バッファから補完できる。"
+  :tags '(:completion-stress)
+  (require 'cape)
+  (let ((source (generate-new-buffer " completion-100k.c")))
+    (unwind-protect
+        (with-temp-buffer
+          (setq major-mode 'my-test-completion-100k-mode)
+          (with-current-buffer source
+            (setq major-mode 'my-test-completion-100k-mode)
+            (dotimes (i 100000)
+              (insert (format "int field_%06d = %d;\n" i i)))
+            (goto-char (point-min))
+            (insert "auditOtherSourceOnly ")
+            (should (> (buffer-size) (* 2 1024 1024))))
+          (insert "auditOtherSource")
+          (should (member "auditOtherSourceOnly"
+                          (my-test-completion-stress--candidates))))
+      (kill-buffer source))))
+
+(ert-deftest my-test-completion-stress-dabbrev-unlimited-other-buffer ()
+  "上限を nil にすると他バッファを切り捨てず、0 でも現在バッファは保つ。"
+  :tags '(:completion-stress)
+  (require 'cape)
+  (let ((source (generate-new-buffer " completion-limit")))
+    (unwind-protect
+        (with-temp-buffer
+          (setq major-mode 'my-test-completion-limit-mode)
+          (with-current-buffer source
+            (setq major-mode 'my-test-completion-limit-mode)
+            (insert-char ?x (* 1024 1024)))
+          (let ((my/cape-dabbrev-max-buffer-size nil))
+            (should (memq source (my/cape-dabbrev-buffers))))
+          (let ((my/cape-dabbrev-max-buffer-size 0))
+            (should (equal (my/cape-dabbrev-buffers) (list (current-buffer))))))
+      (kill-buffer source))))
+
+(ert-deftest my-test-completion-stress-dabbrev-large-current-buffer ()
+  "現在の大容量バッファ内の補完は引き続き利用できる。"
+  :tags '(:completion-stress)
+  (require 'cape)
+  (with-temp-buffer
+    (setq major-mode 'my-test-completion-stress-mode)
+    (insert "auditcandidateLocal ")
+    (insert-char ?\s (* 1024 1024))
+    (insert "auditcandidate")
+    (should (member "auditcandidateLocal"
+                    (my-test-completion-stress--candidates)))))
+
+(provide 'my-test-completion-stress)
+;;; my-test-completion-stress.el ends here

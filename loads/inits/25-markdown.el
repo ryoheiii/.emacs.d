@@ -53,10 +53,9 @@
   :after markdown-mode
   :hook ((markdown-mode . markdown-toc-mode))          ; 目次操作用のマイナーモード
   :bind (:map markdown-mode-map
-              ("C-c C-v t" . markdown-toc-generate-toc))      ; 目次を手動で生成
-  :custom
-  (markdown-toc-without-markdown-toc t)               ; 目次を囲む自動更新用コメントを出力しない
-  (markdown-toc-headline-style 'atx))                  ; 見出しのスタイル
+              ("C-c C-v t" . markdown-toc-generate-toc))) ; 目次を手動で生成・更新
+;; 開始・終了の HTML コメントは既存目次を特定して更新・削除するために必要。
+;; 現行パッケージに無い without-markdown-toc / headline-style は設定しない。
 
 ;;; pandoc-mode - Markdown を他の形式に変換
 (use-package pandoc-mode

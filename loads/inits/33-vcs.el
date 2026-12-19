@@ -244,9 +244,43 @@
 (use-package diff-hl
   :straight t
   :defer 1
+  :preface
+  ;; 上流の共有予約が死んだバッファを指すと、別ファイルの初回更新も止まる。
+  ;; callback は対象バッファで timer を nil に戻すため、予約も同じ単位にする。
+  (defvar-local diff-hl-timer nil)
+  (defvar diff-hl-mode)
+  (defun my/diff-hl-cancel-pending-update ()
+    "現在のバッファで予約した差分更新を取り消す。"
+    (when (timerp diff-hl-timer)
+      (cancel-timer diff-hl-timer))
+    (setq diff-hl-timer nil))
+  (defun my/diff-hl-release-finished-undo-timer (buffer)
+    "BUFFER の部分 undo で終了した予約だけを解放する。
+まだ変更が残ると上流は diff-hl-update を呼ばず、timer 参照も消さない。
+未発火の別の予約を消さないよう、両タイマーキューから外れた場合に限る。"
+    (when (buffer-live-p buffer)
+      (with-current-buffer buffer
+        (when (and (timerp diff-hl-timer)
+                   (not (memq diff-hl-timer timer-list))
+                   (not (memq diff-hl-timer timer-idle-list)))
+          (setq diff-hl-timer nil)))))
+  (defun my/diff-hl-buffer-timer-hooks ()
+    "差分表示を終了する際に、そのバッファの更新予約を破棄する。"
+    (if diff-hl-mode
+        (progn
+          (add-hook 'kill-buffer-hook #'my/diff-hl-cancel-pending-update nil t)
+          (add-hook 'change-major-mode-hook #'my/diff-hl-cancel-pending-update nil t))
+      (my/diff-hl-cancel-pending-update)
+      (remove-hook 'kill-buffer-hook #'my/diff-hl-cancel-pending-update t)
+      (remove-hook 'change-major-mode-hook #'my/diff-hl-cancel-pending-update t)))
   :hook ((magit-post-refresh . diff-hl-magit-post-refresh)
-         (dired-mode . diff-hl-dired-mode))
+         (dired-mode . diff-hl-dired-mode)
+         (diff-hl-mode . my/diff-hl-buffer-timer-hooks))
   :config
+  (unless (advice-member-p #'my/diff-hl-release-finished-undo-timer 'diff-hl-after-undo)
+    (advice-add 'diff-hl-after-undo :before #'my/diff-hl-release-finished-undo-timer))
+  ;; 設定を再読込しても、旧共有予約を新しいバッファへ引き継がない。
+  (setq-default diff-hl-timer nil)
   (global-diff-hl-mode +1)
   (global-diff-hl-show-hunk-mouse-mode +1)
   (diff-hl-margin-mode +1))

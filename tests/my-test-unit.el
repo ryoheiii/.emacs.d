@@ -6,6 +6,22 @@
 
 (require 'ert)
 
+;;; バッチ処理中の GC
+(ert-deftest my-test-unit-batch-gc-remains-active ()
+  "起動フックを実行しない batch でも、破棄した作業データを GC で回収する。"
+  :tags '(:unit)
+  (should noninteractive)
+  ;; ヒープ全体に対する割合の条件を外し、起動時に閾値を抑制したままの
+  ;; 退行を検出する。割り当ては有限にして、失敗時にもメモリを使い切らない。
+  (let ((gc-cons-percentage 0.0))
+    (garbage-collect)
+    (let ((before gcs-done)
+          (count 0))
+      (dotimes (_ 64)
+        (setq count (+ count (length (make-list 8192 nil)))))
+      (should (= count (* 64 8192)))
+      (should (> gcs-done before)))))
+
 ;;; パスヘルパー
 (defconst my-test-unit--path-cases
   '((my-set-emacs "" ("single.el") "single.el"
@@ -80,6 +96,54 @@
                                nil nil nil "-Q" "--batch"
                                "--eval" (prin1-to-string driver))))
     (should (eql status 0))))
+
+(ert-deftest my-test-unit-load-path-cache-after-package-rebuild ()
+  "同一セッションで再ビルドしたパッケージの追加ファイルを require できる。"
+  :tags '(:unit)
+  (let* ((root (make-temp-file "my-package-rebuild-" t))
+         (package-dir "straight/repos/my-test-cache-fixture/")
+         (driver
+          `(progn
+             ;; 子プロセスのビルド先とキャッシュも fixture の中へ隔離する。
+             (setq straight-base-dir ,(file-name-as-directory root)
+                   straight-recipe-repositories nil)
+             (straight-use-package
+              '(my-test-cache-fixture :type nil :inherit nil
+                                     :local-repo "my-test-cache-fixture"
+                                     :files ("*.el") :build (autoloads)))
+             (require 'my-test-cache-fixture)
+             ;; 対話時のコマンド間と同様に確定し、再ビルドを同じ transaction の
+             ;; 重複要求として省略させない。
+             (straight--transaction-finalize)
+             (with-temp-file
+                 ,(expand-file-name (concat package-dir "my-test-cache-extra.el") root)
+               (insert ";;; fixture -*- lexical-binding: t; -*-\n"
+                       "(provide 'my-test-cache-extra)\n"))
+             (straight-rebuild-package "my-test-cache-fixture")
+             (unless (file-exists-p (straight--build-file
+                                    "my-test-cache-fixture" "my-test-cache-extra.el"))
+               (error "追加ファイルがビルドされていません"))
+             (require 'my-test-cache-extra)
+             (kill-emacs 0))))
+    (unwind-protect
+        (progn
+          (my-test-unit--write
+           root (concat package-dir "my-test-cache-fixture.el")
+           ";;; fixture -*- lexical-binding: t; -*-\n(provide 'my-test-cache-fixture)\n")
+          (with-temp-buffer
+            (let ((status
+                   (call-process
+                    (expand-file-name invocation-name invocation-directory)
+                    nil (current-buffer) nil "-Q" "--batch"
+                    "--eval" (prin1-to-string
+                              `(setq user-emacs-directory ,user-emacs-directory
+                                     my-straight-base-dir-override ,straight-base-dir
+                                     native-comp-jit-compilation nil))
+                    "-l" (expand-file-name "early-init.el" user-emacs-directory)
+                    "--eval" (prin1-to-string driver))))
+              (ert-info ((buffer-string))
+                (should (eql status 0))))))
+      (delete-directory root t))))
 
 ;;; 保存先の移行とデータ保全
 (defun my-test-unit--write (root name content)

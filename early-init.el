@@ -6,8 +6,10 @@
 ;;; Code:
 
 ;;; 起動時の GC 抑制
-;; 起動中は GC を完全に抑制し、emacs-startup-hook で適正値に復元（00-core.el）
-(setq gc-cons-threshold most-positive-fixnum)
+;; 対話起動中は GC を抑制し、emacs-startup-hook で適正値に復元（00-core.el）。
+;; batch はそのフックに到達せずコンパイルや検査を続けるため、既存の閾値を保つ。
+(unless noninteractive
+  (setq gc-cons-threshold most-positive-fixnum))
 
 ;;; file-name-handler 最適化
 ;; init 読み込み中はハンドラを無効化し、引数のファイルを開く前に復元する
@@ -142,13 +144,18 @@
 ;;;; load-path 走査結果のキャッシュ (Emacs 31.1)
 ;; load/require のたびに load-path の全ディレクトリ (straight の build/ 配下と組み込み) を
 ;; 拡張子ごとに探索する処理を、ディレクトリ単位のファイル一覧キャッシュで絞り込む。
-;; キャッシュはセッション中に無効化されないため、既存のビルドディレクトリへ後から
-;; 増えたファイル (straight-rebuild-package などで追加されたもの) は再起動するまで読めない。
-;; 再起動せずに解除するには (setq load-path-filter--cache nil) を評価する。
+;; 通常のロードでは一覧を再利用し、straight のビルド前後だけ無効化する。
+;; 既存のディレクトリに増えたファイルも、再起動せずに読み込めるようにする。
 ;; フィルタ自身が regexp-opt を呼ぶが、regexp-opt を preload するのは X 対応ビルドだけ。
 ;; 端末専用ビルドでは autoload の load がフィルタを再び呼んで無限再帰になるため、先に読み込む。
 (require 'regexp-opt)
 (setq load-path-filter-function #'load-path-filter-cache-directory-files)
+
+(defun my/reset-load-path-filter-cache (&rest _)
+  "パッケージのビルド前後に、古いファイル一覧のキャッシュを捨てる。"
+  (setq load-path-filter--cache nil))
+(add-hook 'straight-use-package-pre-build-functions #'my/reset-load-path-filter-cache)
+(add-hook 'straight-use-package-post-build-functions #'my/reset-load-path-filter-cache)
 
 ;;;; 'straight.el' の設定
 ;; ベースディレクトリの指定

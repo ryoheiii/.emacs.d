@@ -66,7 +66,7 @@
     ;; outline は cc-mode 側に無い意図的な例外 (treesit 連動の見出しが取れる ts モード限定)。
     ;; cc-mode 側に無いことは my-test-cpp-config-outline-hook-ts-only が固定する
     outline-minor-mode          ; 関数単位の折りたたみ (<f9>) と consult-outline
-    breadcrumb-local-mode)      ; header-line のパス表示
+    my/breadcrumb-cc-setup)     ; サイズを考慮した header-line のパス表示
   "c-ts-mode-hook / c++-ts-mode-hook に登録されていなければならない関数。")
 
 (ert-deftest my-test-packages-ts-mode-hook-parity ()

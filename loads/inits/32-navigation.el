@@ -88,11 +88,54 @@
 
 (use-package breadcrumb
   :straight t
+  :commands breadcrumb-local-mode
+  :preface
+  (declare-function my/breadcrumb-build-plain-cache "my-breadcrumb" (index-alist position))
+  (defcustom my/breadcrumb-max-buffer-size (* 10 1024 1024)
+    "breadcrumb を自動表示するバッファの文字数上限。nil なら無制限。
+上限以上では header-line の関数階層とパスの自動表示を止める。
+手動の Imenu・C-c i・タグ検索と、手動で有効化した breadcrumb は制限しない。"
+    :type '(choice (const :tag "無制限" nil) natnum)
+    :group 'breadcrumb)
+  (defvar breadcrumb--idle-timer)
+  (defvar-local my/breadcrumb-auto-enabled nil
+    "設定フックが breadcrumb を自動有効化した場合に non-nil。")
+  (defvar my/breadcrumb--automatic-toggle nil
+    "設定による切替と利用者の明示的な切替を区別する。")
+  (defun my/breadcrumb-manual-toggle ()
+    "明示的な切替後は、自動表示のサイズ制限を適用しない。"
+    (unless my/breadcrumb--automatic-toggle
+      (setq my/breadcrumb-auto-enabled nil)
+      (remove-hook 'after-change-functions #'my/breadcrumb-stop-if-large t)))
+  (defun my/breadcrumb-stop-if-large (&rest _)
+    "自動有効化したバッファが上限へ達したら、更新と予約済み走査を止める。"
+    ;; 文字数の取得だけで判定し、編集のたびに行数や本文を走査しない。
+    (when (and my/breadcrumb-auto-enabled my/breadcrumb-max-buffer-size
+               (>= (buffer-size) my/breadcrumb-max-buffer-size))
+      (setq my/breadcrumb-auto-enabled nil)
+      (remove-hook 'after-change-functions #'my/breadcrumb-stop-if-large t)
+      (when (timerp breadcrumb--idle-timer)
+        (cancel-timer breadcrumb--idle-timer)
+        (setq breadcrumb--idle-timer nil))
+      (let ((my/breadcrumb--automatic-toggle t))
+        (breadcrumb-local-mode -1))))
+  (defun my/breadcrumb-cc-setup ()
+    "巨大な C/C++ バッファの非必須 Imenu 全走査を自動で始めない。"
+    (when (or (null my/breadcrumb-max-buffer-size)
+              (< (buffer-size) my/breadcrumb-max-buffer-size))
+      (let ((my/breadcrumb--automatic-toggle t))
+        (breadcrumb-local-mode 1))
+      (setq my/breadcrumb-auto-enabled t)
+      (add-hook 'after-change-functions #'my/breadcrumb-stop-if-large nil t)))
   ;; ts モードは c-mode/c++-mode のフックを継承しないため個別に登録する
-  :hook ((c-mode      . breadcrumb-local-mode)
-         (c++-mode    . breadcrumb-local-mode)
-         (c-ts-mode   . breadcrumb-local-mode)
-         (c++-ts-mode . breadcrumb-local-mode)))
+  :config
+  (require 'my-breadcrumb)
+  (advice-add 'breadcrumb--ipath-plain :before #'my/breadcrumb-build-plain-cache)
+  :hook ((c-mode      . my/breadcrumb-cc-setup)
+         (c++-mode    . my/breadcrumb-cc-setup)
+         (c-ts-mode   . my/breadcrumb-cc-setup)
+         (c++-ts-mode . my/breadcrumb-cc-setup)
+         (breadcrumb-local-mode . my/breadcrumb-manual-toggle)))
 
 ;;; スペルチェック関連
 ;;;; ispell - スペルチェック機能の設定と辞書の指定（flyspell のバックエンド）
@@ -133,20 +176,66 @@
   :straight nil
   ;; :hook から参照する関数は :preface で定義する (:init だと多重定義警告が出る)
   :preface
+  (defvar-local my/flyspell-auto-enabled nil
+    "設定フックが自動的に開始した flyspell なら non-nil。")
+  (defvar my/flyspell-automatic-toggle nil
+    "設定による flyspell の切替中なら non-nil。")
+  (defun my/flyspell-forget-auto-state ()
+    "このバッファの flyspell 自動管理を解除する。"
+    (setq my/flyspell-auto-enabled nil)
+    (remove-hook 'after-change-functions #'my/flyspell-stop-auto-on-growth t)
+    (remove-hook 'change-major-mode-hook #'my/flyspell-stop-auto t))
+  (defun my/flyspell-note-manual-toggle ()
+    "明示的な on/off 以降は、利用者が選んだ状態を維持する。"
+    (unless my/flyspell-automatic-toggle
+      (my/flyspell-forget-auto-state)))
+  (defun my/flyspell-stop-auto ()
+    "自動開始した flyspell を通常の終了処理で停止する。"
+    (when my/flyspell-auto-enabled
+      (my/flyspell-forget-auto-state)
+      (let ((my/flyspell-automatic-toggle t))
+        (flyspell-mode -1))))
+  (defun my/flyspell-stop-auto-on-growth (&rest _)
+    "自動チェック中のバッファが 3000 文字を超えたら停止する。"
+    (when (and my/flyspell-auto-enabled (> (buffer-size) 3000))
+      (my/flyspell-stop-auto)))
+  (defun my/flyspell-start-auto (function &rest args)
+    "FUNCTION を ARGS で呼び、起動に成功した場合だけ自動管理を始める。"
+    (let ((my/flyspell-automatic-toggle t))
+      (apply function args))
+    ;; flyspell-mode は辞書起動の失敗を内部処理し、mode を off に戻す。
+    (when (bound-and-true-p flyspell-mode)
+      (setq my/flyspell-auto-enabled t)
+      (add-hook 'after-change-functions #'my/flyspell-stop-auto-on-growth nil t)
+      (add-hook 'change-major-mode-hook #'my/flyspell-stop-auto nil t)))
+  (defun my/flyspell-auto-enable-p ()
+    "小さなバッファで辞書コマンドを利用できる場合に non-nil を返す。"
+    ;; find-file-hook で停止するだけでは、先にプロセスを起動してしまい、
+    ;; モード切替でも再有効化される。起動前に既存のサイズ制限を適用する。
+    (and (<= (buffer-size) 3000)
+         (progn
+           (require 'ispell)
+           (executable-find ispell-program-name))))
+  (defun my/flyspell-text-setup ()
+    "小さな Markdown バッファで、辞書があるときだけ自動チェックを始める。"
+    (when (my/flyspell-auto-enable-p)
+      (my/flyspell-start-auto #'flyspell-mode 1)))
   (defun my/flyspell-prog-setup ()
     "Emacs Lisp を除くプログラムモードで flyspell-prog-mode を有効化する。"
-    (unless (derived-mode-p 'emacs-lisp-mode)
+    (when (and (not (derived-mode-p 'emacs-lisp-mode))
+               (my/flyspell-auto-enable-p))
       (setq-local ispell-skip-region-alist '(("[^\000-\377]+"))) ; 日本語など 0〜255 の文字コード範囲外を除外
-      (flyspell-prog-mode)))
+      (my/flyspell-start-auto #'flyspell-prog-mode)))
   (defun my/flyspell-disable ()
     "Markdown 以外の text 系では flyspell を無効化する。"
     (unless (derived-mode-p 'markdown-mode)
       (flyspell-mode -1)))
   (defun my/flyspell-disable-in-large-buffer ()
-    "大きなバッファ (3000 文字超) では flyspell を無効化する。"
-    (when (> (buffer-size) 3000)
+    "大きなバッファ (3000 文字超) で既に動作中の flyspell を停止する。"
+    (when (and (bound-and-true-p flyspell-mode) (> (buffer-size) 3000))
       (flyspell-mode -1)))
   :hook ((prog-mode . my/flyspell-prog-setup)
+         (flyspell-mode . my/flyspell-note-manual-toggle)
          ((text-mode html-mode) . my/flyspell-disable) ; Markdown 以外の text 系では無効化
          (find-file . my/flyspell-disable-in-large-buffer))
   :bind (:map flyspell-mode-map

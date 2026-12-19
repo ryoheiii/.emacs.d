@@ -13,10 +13,12 @@ tree-sitter の「文法」は C/C++ の構文を読み取るためのライブ�
 
 | 条件 | モード |
 |---|---|
-| tree-sitter 文法（`c` / `cpp`）が導入済み | `c-ts-mode` / `c++-ts-mode`（以下 ts モード） |
-| 文法が無い、または `my/use-treesit-for-cc` が `nil` | `c-mode` / `c++-mode`（cc-mode + google-c-style） |
+| tree-sitter 文法（`c` / `cpp`）が導入済みで、解析上限以内 | `c-ts-mode` / `c++-ts-mode`（以下 ts モード） |
+| 文法が無い、サイズ上限を超える、または `my/use-treesit-for-cc` が `nil` | `c-mode` / `c++-mode`（cc-mode + google-c-style） |
 
 - `c` と `cpp` は独立に判定する。片方の文法だけを導入した場合は、その言語だけが ts モードで開く。
+- 開く／モードを選び直す時点で、`treesit-max-buffer-size` のバイト数上限に従い、狭窄している場合もファイル全体で判定する。
+  上限を超えたまま ts モードへ入って警告・解析停止になることを防ぐ。
 - `.h` は C++ として開く。
 - `.log` / `.cfg`（この設定ではログ閲覧用に `c-mode` を割り当てている）と `.nut`（Squirrel）は、文法があっても cc-mode のまま開く。
 - cc-mode と同様に、ts モードでも google-c-style 相当のインデント（offset 4）、`{` `}` `;` と `public:` などの後の自動改行、
@@ -58,6 +60,25 @@ cc-mode を使い続けるには `custom/custom.el` に `(setq my/use-treesit-fo
 - irony-server の導入先は `var/packages/irony/`。導入後に C/C++ バッファを開き直すと irony が有効になる。eglot 管理下のバッファでは irony を自動的に止める。
 
 ## 大規模プロジェクト・低性能 PC での調整
+
+### 巨大ファイルの自動走査
+
+10 Mi 文字以上の C/C++ バッファでは、header-line の関数階層・パス表示（breadcrumb）を
+自動有効化しない。編集中に上限へ達した場合も、自動表示の予約済み Imenu 走査を止める。
+上限未満のファイルでは表示し、`C-x i`・`C-c i`・タグ検索はサイズによらず使える。
+必要なら `M-x breadcrumb-local-mode` で手動有効化できる。
+上限を変える場合は `my/breadcrumb-max-buffer-size` を設定する（文字数、`nil` なら無制限）。
+
+Cape の単語補完では、同じモードの他バッファを既定で 10 Mi 文字未満に限定する。
+10 万行程度のソースも候補元に含めるための上限で、
+`my/cape-dabbrev-max-buffer-size` で変更できる（`nil` なら無制限）。
+現在のバッファは大きくても検索する。Copilot は送信上限以上では自動起動しない。
+自動起動後に上限へ達した場合も停止する。手動で明示的に有効化したバッファには
+この自動停止を適用しないが、上流側の本文切り詰め制約は残る。
+
+cc-mode は初回の Imenu 作成で構文を走査するため、10 万行程度でも秒単位で待つ場合がある。
+関数一覧はキャッシュされるが、初回の負荷は残る。実環境での比較には
+[大規模 C の実操作テスト](testing.md#大規模-c-の実操作)を使う。
 
 ### 自動補完と色付け
 

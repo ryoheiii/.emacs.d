@@ -47,5 +47,83 @@ corfu-popupinfo は tty 子フレームで有効にするため対象外とす�
   ;; 条件一致だけを根拠に、ロード済みであることを期待してはならない。
   (should-not (featurep 'xclip)))
 
+(ert-deftest my-test-tty-save-flash-and-bell-preserve-face ()
+  "保存通知の局所 remap を戻し、ベルと交差しても元の配色を壊さない。"
+  :tags '(:tty)
+  (require 'mode-line-bell)
+  (require 'face-remap)
+  (let ((foreground (face-attribute 'mode-line :foreground))
+        (background (face-attribute 'mode-line :background))
+        (my/auto-save-visited-in-progress nil)
+        (my/mode-line-flash-timer nil)
+        (mode-line-bell--flashing nil))
+    ;; Emacs 29 以降の選択中モードラインも、通知を重ねる mode-line を継承する。
+    ;; batch では描画色そのものを取得できないため、実テーマの継承と背景を検査する。
+    (let ((inherit (face-attribute 'mode-line-active :inherit)))
+      (should (or (eq inherit 'mode-line)
+                  (and (listp inherit) (memq 'mode-line inherit)))))
+    (should (eq (face-attribute 'mode-line-active :background) 'unspecified))
+    (unwind-protect
+        (dolist (order '(save-first bell-first))
+          (set-face-attribute 'mode-line nil :foreground "white" :background "black")
+          (with-temp-buffer
+            ;; 既存の局所装飾まで消す「復元」も失敗させる。
+            (face-remap-add-relative 'mode-line :foreground "orange")
+            (let ((before (copy-tree face-remapping-alist)))
+              (when (eq order 'bell-first) (mode-line-bell--begin-flash))
+              (my/flash-mode-line-on-save)
+              (when (eq order 'save-first) (mode-line-bell--begin-flash))
+              (let ((timer my/mode-line-flash-timer)
+                    (flash-spec
+                     (car (member '(:background "dark green")
+                                  (cdr (assq 'mode-line face-remapping-alist))))))
+                (should flash-spec)
+                (should (local-variable-p 'face-remapping-alist))
+                (should (timerp timer))
+                (cancel-timer timer)
+                ;; 別バッファに移ってから発火しても、保存元の cookie を除去する。
+                (with-temp-buffer (funcall (timer--function timer)))
+                (should-not my/mode-line-flash-timer)
+                (should-not (memq flash-spec (cdr (assq 'mode-line face-remapping-alist))))
+                (should (equal face-remapping-alist before)))
+              (mode-line-bell--end-flash)
+              (should (equal (face-attribute 'mode-line :foreground) "white"))
+              (should (equal (face-attribute 'mode-line :background) "black"))
+              (should (equal (face-attribute 'mode-line-active :background nil t) "black")))))
+      (when (timerp my/mode-line-flash-timer)
+        (cancel-timer my/mode-line-flash-timer))
+      (set-face-attribute 'mode-line nil :foreground foreground :background background))))
+
+(ert-deftest my-test-tty-save-flash-after-source-killed ()
+  "保存元を閉じた後の callback はエラーを出さず、別バッファの装飾を保つ。"
+  :tags '(:tty)
+  (require 'face-remap)
+  (let ((source (generate-new-buffer " *save-flash-source*"))
+        (other (generate-new-buffer " *save-flash-other*"))
+        (my/auto-save-visited-in-progress nil)
+        (my/mode-line-flash-timer nil)
+        timer other-before)
+    (unwind-protect
+        (progn
+          (with-current-buffer other
+            (face-remap-add-relative 'mode-line :background "blue")
+            (setq other-before (copy-tree face-remapping-alist)))
+          (with-current-buffer source
+            (my/flash-mode-line-on-save)
+            (should (member '(:background "dark green")
+                            (cdr (assq 'mode-line face-remapping-alist))))
+            (setq timer my/mode-line-flash-timer))
+          (should (timerp timer))
+          (kill-buffer source)
+          (should-not (buffer-live-p source))
+          (cancel-timer timer)
+          (with-current-buffer other
+            (funcall (timer--function timer))
+            (should (equal face-remapping-alist other-before)))
+          (should-not my/mode-line-flash-timer))
+      (when (timerp timer) (cancel-timer timer))
+      (dolist (buffer (list source other))
+        (when (buffer-live-p buffer) (kill-buffer buffer))))))
+
 (provide 'my-test-tty)
 ;;; my-test-tty.el ends here

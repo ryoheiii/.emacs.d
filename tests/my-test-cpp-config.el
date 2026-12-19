@@ -7,6 +7,7 @@
 (require 'cl-lib)
 (require 'ert)
 (require 'my-gtags)
+(require 'my-test-breadcrumb)
 
 ;;; 編集・検索設定
 ;; cc-mode 側のスタイル固定。ts モードが有効な環境では c-basic-offset などが
@@ -187,6 +188,94 @@ C と C++ は独立に判定するため、ここでは cpp 側だけを検査�
     ;; ファイルに紐付かないバッファも cc-mode 側へ倒す
     (should (eq (my-test-cpp-config--dispatch #'my/c-mode-dispatch nil) 'c-mode))
     (should (eq (my-test-cpp-config--dispatch #'my/c++-mode-dispatch nil) 'c++-mode))))
+
+(ert-deftest my-test-cpp-config-treesit-size-boundaries ()
+  "C/C++ は文字数でなく上流のバイト上限を守り、狭窄で上限を回避しない。"
+  :tags '(:cpp-config)
+  (require 'treesit)
+  (dolist (text '("int value;\n" "/* 日本語 */\nint value;\n"))
+    (dolist (delta '(-1 0 1))
+      (dolist (narrow '(nil t))
+        (pcase-dolist (`(,dispatch ,file ,classic ,treesitter)
+                      '((my/c-mode-dispatch "large.c" c-mode c-ts-mode)
+                        (my/c++-mode-dispatch "large.cpp" c++-mode c++-ts-mode)))
+          (with-temp-buffer
+            (insert text)
+            (setq buffer-file-name (expand-file-name file temporary-file-directory))
+            (when narrow (narrow-to-region (point-min) (point-min)))
+            (let ((treesit-max-buffer-size (+ (string-bytes text) delta))
+                  (my/use-treesit-for-cc t)
+                  called warnings)
+              (cl-letf (((symbol-function 'treesit-available-p) (lambda () t))
+                        ((symbol-function 'treesit-language-available-p)
+                         (lambda (_lang &optional detail) (if detail '(t) t)))
+                        ((symbol-function 'c-mode) (lambda () (setq called 'c-mode)))
+                        ((symbol-function 'c++-mode) (lambda () (setq called 'c++-mode)))
+                        ((symbol-function 'c-ts-mode) (lambda () (setq called 'c-ts-mode)))
+                        ((symbol-function 'c++-ts-mode) (lambda () (setq called 'c++-ts-mode)))
+                        ((symbol-function 'display-warning)
+                         (lambda (&rest warning) (push warning warnings))))
+                (funcall dispatch))
+              (should (eq called (if (< delta 0) classic treesitter)))
+              (should (eq (buffer-narrowed-p) narrow))
+              (should-not warnings))))))))
+
+(ert-deftest my-test-cpp-config-treesit-non-source-skips-readiness ()
+  "ログ・設定・Squirrel・未訪問バッファでは tree-sitter のロード判定へ進まない。"
+  :tags '(:cpp-config)
+  (pcase-dolist (`(,dispatcher . ,classic)
+                '((my/c-mode-dispatch . c-mode) (my/c++-mode-dispatch . c++-mode)))
+    (dolist (file '("/tmp/sample.log" "/tmp/sample.cfg" "/tmp/sample.nut" nil))
+      (cl-letf (((symbol-function 'my/treesit-cc-ready-p)
+                 (lambda (_) (ert-fail "非 C/C++ ファイルで解析可否を評価しました"))))
+        (should (eq (my-test-cpp-config--dispatch dispatcher file) classic))))))
+
+(ert-deftest my-test-cpp-config-flyspell-large-buffer-skips-inactive-mode ()
+  "既に off の大容量バッファは flyspell をロードせず、手動 on の場合は停止する。"
+  :tags '(:cpp-config)
+  (pcase-dolist (`(,size ,enabled ,expected)
+                '((3000 nil nil) (3000 t nil) (3001 nil nil) (3001 t (-1))))
+    (with-temp-buffer
+      (insert-char ?\s size)
+      (setq-local flyspell-mode enabled)
+      (let (calls)
+        (cl-letf (((symbol-function 'flyspell-mode)
+                   (lambda (arg)
+                     (push arg calls)
+                     (setq-local flyspell-mode (> arg 0)))))
+          (my/flyspell-disable-in-large-buffer))
+        (should (equal calls expected))
+        (should (eq (bound-and-true-p flyspell-mode) (and enabled (not expected))))))))
+
+(ert-deftest my-test-cpp-config-treesit-large-source-has-working-mode ()
+  "実文法ありでも上限超は cc-mode とその編集機能を保ち、警告を出さない。"
+  :tags '(:cpp-config)
+  (require 'treesit)
+  (skip-unless (and (my/treesit-cc-grammar-ready-p 'c)
+                    (my/treesit-cc-grammar-ready-p 'cpp)))
+  (pcase-dolist (`(,dispatch ,file ,classic ,treesitter)
+                '((my/c-mode-dispatch "large.c" c-mode c-ts-mode)
+                  (my/c++-mode-dispatch "large.cpp" c++-mode c++-ts-mode)))
+    (dolist (limit '(8 1000))
+      (with-temp-buffer
+        (insert "int example(void) {\nreturn 1;\n}\n")
+        (setq buffer-file-name (expand-file-name file temporary-file-directory))
+        (let ((treesit-max-buffer-size limit)
+              (my/use-treesit-for-cc t)
+              warnings)
+          (cl-letf (((symbol-function 'display-warning)
+                     (lambda (&rest warning) (push warning warnings))))
+            (funcall dispatch)
+            (should (eq major-mode (if (= limit 8) classic treesitter)))
+            (if (= limit 8)
+                (should-not (treesit-parser-list))
+              (should (treesit-parser-list)))
+            (goto-char (point-min))
+            (forward-line 1)
+            (indent-according-to-mode)
+            (should (> (current-indentation) 0))
+            (font-lock-ensure)
+            (should-not warnings)))))))
 
 (ert-deftest my-test-cpp-config-treesit-grammar-dir-isolated ()
   "文法の配置先は var/packages/ 配下へ隔離し、リポジトリ直下へ置かない."
@@ -1818,6 +1907,7 @@ eglot の内部ラッパーは :timeout nil を jsonrpc-request へ転送し、�
 jsonrpc-process-connection を実際に作り、要求層をスタブせずに通す。"
   :tags '(:cpp-config)
   (require 'jsonrpc)
+  (skip-unless (executable-find "python3"))
   (let* ((process (make-process :name "my-test-lsp-stub" :command '("sleep" "30")
                                 :connection-type 'pipe :noquery t))
          (connection (make-instance 'jsonrpc-process-connection
@@ -1830,14 +1920,23 @@ jsonrpc-process-connection を実際に作り、要求層をスタブせずに�
                   ((symbol-function 'eglot--TextDocumentPositionParams)
                    (lambda () '(:textDocument (:uri "file:///tmp/none.cpp")
                                 :position (:line 0 :character 0)))))
-          (let ((jsonrpc-default-request-timeout 0.3)
-                (start (float-time)))
-            (dolist (command (list #'my/lsp-find-callers
-                                   (lambda () (my/lsp-find-workspace-symbol "callee"))))
-              (let ((err (should-error (funcall command) :type 'user-error)))
-                (should (string-match-p "タイムアウト" (cadr err)))))
-            ;; 既定の 10 秒ではなく明示した短いタイムアウトで戻ること (2 要求分)
-            (should (< (- (float-time) start) 5))))
+          ;; 実時計の補正を通信遅延と誤判定しない。CPU 時間では待機を測れない。
+          (cl-labels ((monotonic-time ()
+                        (with-temp-buffer
+                          (should (= 0 (call-process
+                                        "python3" nil t nil "-c"
+                                        "import time; print(time.monotonic())")))
+                          (should (string-match-p "\\`[0-9]+\\.[0-9]+\\'"
+                                                  (string-trim (buffer-string))))
+                          (string-to-number (buffer-string)))))
+            (let ((jsonrpc-default-request-timeout 0.3)
+                  (start (monotonic-time)))
+              (dolist (command (list #'my/lsp-find-callers
+                                     (lambda () (my/lsp-find-workspace-symbol "callee"))))
+                (let ((err (should-error (funcall command) :type 'user-error)))
+                  (should (string-match-p "タイムアウト" (cadr err)))))
+              ;; 既定の 10 秒ではなく明示した短いタイムアウトで戻ること (2 要求分)
+              (should (< (- (monotonic-time) start) 5)))))
       (ignore-errors (jsonrpc-shutdown connection))
       (when (process-live-p process)
         (delete-process process)))))
@@ -2176,7 +2275,115 @@ jsonrpc-process-connection を実際に作り、要求層をスタブせずに�
 (ert-deftest my-test-cpp-config-breadcrumb-hook-parity ()
   :tags '(:cpp-config)
   (dolist (hook '(c-mode-hook c++-mode-hook c-ts-mode-hook c++-ts-mode-hook))
-    (should (memq 'breadcrumb-local-mode (default-value hook)))))
+    (should (memq 'my/breadcrumb-cc-setup (default-value hook)))
+    (should-not (memq 'breadcrumb-local-mode (default-value hook)))))
+
+(ert-deftest my-test-cpp-config-breadcrumb-size-boundary ()
+  "C/C++ の自動表示だけに上限を適用し、nil なら制限を解除できる。"
+  :tags '(:cpp-config)
+  (dolist (mode '(c-mode c++-mode c-ts-mode c++-ts-mode))
+    (when (or (memq mode '(c-mode c++-mode))
+              (my/treesit-cc-grammar-ready-p (if (eq mode 'c-ts-mode) 'c 'cpp)))
+      (pcase-dolist (`(,limit ,size ,enabled)
+                    '((64 63 t) (64 64 nil) (64 65 nil) (nil 128 t)))
+        (ert-info ((format "mode=%s limit=%S size=%d" mode limit size))
+          (with-temp-buffer
+            (insert-char ?\s size)
+            (let ((my/breadcrumb-max-buffer-size limit))
+              (funcall mode)
+              (should (eq (and breadcrumb-local-mode t) enabled)))))))))
+
+(ert-deftest my-test-cpp-config-breadcrumb-size-ignores-narrowing ()
+  "狭い範囲に絞った大容量バッファでも全文の文字数で判定する。"
+  :tags '(:cpp-config)
+  (with-temp-buffer
+    (insert-char ?\s 128)
+    (c-mode)
+    (breadcrumb-local-mode -1)
+    (narrow-to-region 1 2)
+    (let ((my/breadcrumb-max-buffer-size 64))
+      (my/breadcrumb-cc-setup)
+      (should-not breadcrumb-local-mode))))
+
+(ert-deftest my-test-cpp-config-breadcrumb-growth-cancels-idle-scan ()
+  "自動有効化後に上限へ達したら停止し、予約済みの全走査も取り消す。"
+  :tags '(:cpp-config)
+  (require 'breadcrumb)
+  (with-temp-buffer
+    (let ((my/breadcrumb-max-buffer-size 64)
+          (breadcrumb-idle-time 60)
+          timer)
+      (insert "int value;\n")
+      (c-mode)
+      (should breadcrumb-local-mode)
+      (unwind-protect
+          (progn
+            ;; 実際の表示関数からタイマーを予約する。
+            (breadcrumb-imenu-crumbs)
+            (setq timer breadcrumb--idle-timer)
+            (should (local-variable-p 'breadcrumb--idle-timer))
+            (should (timerp timer))
+            (should (memq timer timer-idle-list))
+            (insert-char ?\s (- 64 (buffer-size)))
+            (should-not breadcrumb-local-mode)
+            (should-not breadcrumb--idle-timer)
+            (should-not (memq timer timer-idle-list)))
+        (when (timerp timer) (cancel-timer timer))))))
+
+(ert-deftest my-test-cpp-config-breadcrumb-growth-keeps-other-buffer-timer ()
+  "一つのバッファが上限へ達しても、他バッファの表示予約を取り消さない。"
+  :tags '(:cpp-config)
+  (require 'breadcrumb)
+  (let ((other (generate-new-buffer " *breadcrumb-other*"))
+        (my/breadcrumb-max-buffer-size 64)
+        (breadcrumb-idle-time 60)
+        other-timer)
+    (unwind-protect
+        (progn
+          (with-current-buffer other
+            (insert "int other;\n")
+            (c-mode)
+            (breadcrumb-imenu-crumbs)
+            (setq other-timer breadcrumb--idle-timer))
+          (with-temp-buffer
+            (insert "int current;\n")
+            (c-mode)
+            (breadcrumb-imenu-crumbs)
+            (insert-char ?\s (- 64 (buffer-size)))
+            (should-not breadcrumb-local-mode))
+          (with-current-buffer other
+            (should breadcrumb-local-mode)
+            (should (eq breadcrumb--idle-timer other-timer))
+            (should (memq other-timer timer-idle-list))))
+      (when (timerp other-timer) (cancel-timer other-timer))
+      (kill-buffer other))))
+
+(ert-deftest my-test-cpp-config-breadcrumb-manual-enable-preserved ()
+  "手動再有効化と明示的な有効化には、自動表示の上限を強制しない。"
+  :tags '(:cpp-config)
+  (dolist (state '(small large grown))
+    (with-temp-buffer
+      (let ((my/breadcrumb-max-buffer-size 64))
+        (insert-char ?\s (if (eq state 'large) 64 16))
+        (c-mode)
+        (when (eq state 'grown)
+          (insert-char ?\s 48)
+          (should-not breadcrumb-local-mode))
+        ;; 小さいときの明示的な +1 も、利用者による選択として扱う。
+        (breadcrumb-local-mode 1)
+        (insert-char ?\s 128)
+        (should breadcrumb-local-mode)))))
+
+(ert-deftest my-test-cpp-config-breadcrumb-large-manual-imenu ()
+  "自動表示を止めても、手動の Imenu 索引作成はそのまま使える。"
+  :tags '(:cpp-config)
+  (with-temp-buffer
+    (let ((my/breadcrumb-max-buffer-size 1)
+          (which-func-maxout 1))
+      (insert "int fixture_function(void)\n{\n  return 1;\n}\n")
+      (c-mode)
+      (should-not breadcrumb-local-mode)
+      (should (assoc "fixture_function" (imenu--make-index-alist t))))))
 
 (ert-deftest my-test-cpp-config-outline-dwim-fallback ()
   "outline が無効なバッファでは <f9> が従来どおり hs-toggle-hiding を呼ぶ."
@@ -2408,6 +2615,195 @@ NON-ESSENTIAL と BREADCRUMB は advice の適用条件を指定する。"
         (should-not eglot-inlay-hints-mode)
         (should-not (local-variable-p 'eglot-ignored-server-capabilities))))
     (should (equal (default-value 'eglot-ignored-server-capabilities) default))))
+
+;;; 多数の LSP シンボルの位置変換
+(ert-deftest my-test-cpp-config-imenu-range-scan-is-linear ()
+  "シンボルごとに先頭から走査し直さず、索引の位置を全件保持する。"
+  :tags '(:cpp-config)
+  (require 'eglot)
+  (with-temp-buffer
+    (let ((symbols nil) (distance 0)
+          (forward (symbol-function 'forward-line))
+          (convert (symbol-function 'eglot--lsp-position-to-point)))
+      (dotimes (i 400)
+        (insert (format "int item_%d(void)\n{\n    /* fixture */\n    return 0;\n}\n" i))
+        (push (list :name (format "item_%d" i) :kind 12
+                    :range (list :start (list :line (* i 5) :character 0)
+                                 :end (list :line (+ (* i 5) 4) :character 1))
+                    ;; 実サーバー同様に識別子だけの選択範囲も返す。
+                    ;; Emacs 31.1 の Imenu は関数全体の :range を使う。
+                    :selectionRange
+                    (list :start (list :line (* i 5) :character 4)
+                          :end (list :line (* i 5)
+                                     :character (+ 4 (length (format "item_%d" i))))))
+              symbols))
+      (cl-letf (((symbol-function 'forward-line)
+                 (lambda (&optional n)
+                   (cl-incf distance (abs (or n 1)))
+                   (funcall forward n)))
+                ((symbol-function 'eglot--lsp-position-to-point)
+                 (lambda (position &rest args)
+                   (cl-incf distance (plist-get position :line))
+                   (apply convert position args))))
+        (let ((index (eglot--imenu-DocumentSymbol (vconcat (nreverse symbols)))))
+          (should (= (length index) 400))
+          (should (= (cdar index) (point-min)))
+          (should (string-prefix-p "int item_399"
+                                   (buffer-substring (cdar (last index)) (point-max))))))
+      (should (< distance 8000)))))
+
+(defun my-test-cpp-config--imenu-with-original-positions (symbols)
+  "SYMBOLS を局所キャッシュ対象外の同じ符号化関数で変換する。"
+  (let* ((convert eglot-move-to-linepos-function)
+         (eglot-move-to-linepos-function (lambda (n) (funcall convert n))))
+    (eglot--imenu-DocumentSymbol symbols)))
+
+(ert-deftest my-test-cpp-config-imenu-positions-match-eglot ()
+  "階層・全件・名前の属性、Unicode と範囲外端点を本来の変換と照合する。"
+  :tags '(:cpp-config)
+  (require 'eglot)
+  (dolist (encoding '(eglot-move-to-utf-8-linepos eglot-move-to-utf-16-linepos
+                      eglot-move-to-utf-32-linepos))
+    (dolist (final-newline '(nil t))
+      (with-temp-buffer
+        (insert "\t日本😀xy\nshort\n終😀")
+        (when final-newline (insert "\n"))
+        (let ((eglot-move-to-linepos-function encoding)
+              children)
+          ;; 順序を崩し、UTF-16 の surrogate の内側・行末越境・EOF 越境も含む。
+          (dolist (position '((2 . 99) (0 . 5) (99 . 0) (0 . 4) (0 . 1)
+                              (2 . 3) (0 . 0) (1 . 99) (3 . 0) (0 . 99)))
+            (push (list :name (format "child-%S" position) :kind 12
+                        :range (list :start (list :line (car position)
+                                                 :character (cdr position))
+                                     :end (list :line (car position)
+                                               :character (1+ (cdr position)))))
+                  children))
+          (let* ((symbols (vector (list :name "parent" :kind 5
+                                        :range '(:start (:line 0 :character 0)
+                                                 :end (:line 99 :character 0))
+                                        :children (vconcat children))))
+                 (expected (my-test-cpp-config--imenu-with-original-positions symbols)))
+            (narrow-to-region 3 (1- (point-max)))
+            (goto-char 4)
+            (let ((begin (point-min)) (end (point-max)) (position (point)))
+              (ert-info ((format "encoding=%s final-newline=%S expected=%S actual=%S"
+                                 encoding final-newline expected
+                                 (eglot--imenu-DocumentSymbol symbols)))
+                (should (equal-including-properties
+                         expected (eglot--imenu-DocumentSymbol symbols))))
+              (should (= position (point)))
+              (should (= begin (point-min)))
+              (should (= end (point-max))))))))))
+
+(ert-deftest my-test-cpp-config-imenu-cache-is-request-local ()
+  "編集中や別バッファへの再入では保持した位置を使わず、終了後も残さない。"
+  :tags '(:cpp-config)
+  (require 'eglot)
+  (let* ((range '(:start (:line 1 :character 0) :end (:line 1 :character 3)))
+         (symbols (vector (list :name "child" :kind 12 :range range))))
+    (with-temp-buffer
+      (insert "first\nsecond\n")
+      (let ((source (current-buffer)))
+        (my/eglot-imenu-cache-ranges
+         (lambda (_)
+           (should (equal (eglot-range-region range) '(7 . 10)))
+           (let ((region (eglot-range-region range))
+                 (markers (eglot-range-region range t)))
+             (setcar region 999)
+             (should (equal (eglot-range-region range) '(7 . 10)))
+             (should (markerp (car markers)))
+             (should (eq (marker-buffer (car markers)) source))
+             (should (= (marker-position (cdr markers)) 10)))
+           (with-temp-buffer
+             (insert "x\nyyy")
+             (should (equal (eglot-range-region range) '(3 . 6))))
+           (goto-char (point-min))
+           (insert "longer ")
+           (should (equal (eglot-range-region range) '(14 . 17))))
+         symbols)
+        (should-not my/eglot-imenu--ranges)
+        (should (equal (eglot-range-region range) '(14 . 17)))))))
+
+(ert-deftest my-test-cpp-config-imenu-cache-respects-encoding-changes ()
+  "変換中でも符号化方式が変われば、更新後の方式で位置を計算する。"
+  :tags '(:cpp-config)
+  (require 'eglot)
+  (with-temp-buffer
+    (insert "日本😀xyz")
+    (let* ((eglot-move-to-linepos-function #'eglot-move-to-utf-16-linepos)
+           (range '(:start (:line 0 :character 4) :end (:line 0 :character 5)))
+           (symbols (vector (list :name "child" :kind 12 :range range))))
+      (my/eglot-imenu-cache-ranges
+       (lambda (_)
+         (should (equal (eglot-range-region range) '(4 . 5)))
+         (let ((eglot-move-to-linepos-function #'eglot-move-to-utf-8-linepos))
+           (should (equal (eglot-range-region range) '(3 . 3)))))
+       symbols))))
+
+(ert-deftest my-test-cpp-config-imenu-nested-cache-restores-outer ()
+  "再帰的な索引変換は内側の位置を混ぜず、戻ると外側のキャッシュへ復帰する。"
+  :tags '(:cpp-config)
+  (require 'eglot)
+  (with-temp-buffer
+    (insert "outer\ninner\n")
+    (let* ((outer '(:start (:line 0 :character 0) :end (:line 0 :character 5)))
+           (inner '(:start (:line 1 :character 0) :end (:line 1 :character 5)))
+           (symbols (vector (list :name "outer" :kind 12 :range outer))))
+      (my/eglot-imenu-cache-ranges
+       (lambda (_)
+         (let ((context my/eglot-imenu--ranges))
+           (my/eglot-imenu-cache-ranges
+            (lambda (_)
+              (should-not (eq context my/eglot-imenu--ranges))
+              (should (equal (eglot-range-region inner) '(7 . 12)))
+              (should (equal (eglot-range-region outer) '(1 . 6))))
+            (vector (list :name "inner" :kind 12 :range inner)))
+           (should (eq context my/eglot-imenu--ranges))
+           (should (equal (eglot-range-region outer) '(1 . 6)))))
+       symbols)
+      (should-not my/eglot-imenu--ranges))))
+
+(ert-deftest my-test-cpp-config-imenu-cache-unwinds-on-error-and-quit ()
+  "上流変換の例外を握り潰さず、中断してもキャッシュを残さない。"
+  :tags '(:cpp-config)
+  (require 'eglot)
+  (dolist (condition '(error quit))
+    (with-temp-buffer
+      (insert "source\n")
+      (let ((symbols [(:name "source" :kind 12
+                      :range (:start (:line 0 :character 0)
+                              :end (:line 0 :character 6)))])
+            caught)
+        (condition-case err
+            (my/eglot-imenu-cache-ranges
+             (lambda (_)
+               (should my/eglot-imenu--ranges)
+               (signal condition '("fixture")))
+             symbols)
+          ((error quit) (setq caught err)))
+        (should (equal caught (list condition "fixture")))
+        (should-not my/eglot-imenu--ranges)))))
+
+(ert-deftest my-test-cpp-config-imenu-invalid-character-keeps-warning ()
+  "不正な列番号は Eglot の警告と補正をそのまま通す。"
+  :tags '(:cpp-config)
+  (require 'eglot)
+  (with-temp-buffer
+    (insert "source\n")
+    (let ((symbols [(:name "bad" :kind 12
+                    :range (:start (:line 0 :character -1)
+                            :end (:line 0 :character 3)))])
+          warnings actual expected)
+      (cl-letf (((symbol-function 'eglot--warn)
+                 (lambda (&rest args) (push args warnings))))
+        (setq expected (my-test-cpp-config--imenu-with-original-positions symbols))
+        (let ((original-warnings warnings))
+          (setq warnings nil
+                actual (eglot--imenu-DocumentSymbol symbols))
+          (should (equal warnings original-warnings))
+          (should (= (length warnings) 1))))
+      (should (equal-including-properties expected actual)))))
 
 (provide 'my-test-cpp-config)
 ;;; my-test-cpp-config.el ends here

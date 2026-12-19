@@ -656,7 +656,8 @@ BUILD_ERR="$(PATH="$PKG_STUB:$PATH" STUB_EXIT_EMACS=1 \
 pkg_problems=""
 [ "$(pkg_marker)" = new ] || pkg_problems="$pkg_problems 新ツリー未配置"
 [ -d "$PKG_BAK" ] || pkg_problems="$pkg_problems bak不在"
-echo "$BUILD_ERR" | grep -q "mv '$PKG_BAK' '$PKG_LIVE'" || pkg_problems="$pkg_problems 復旧手順なし"
+printf -v expected_restore 'mv %q %q' "$PKG_BAK" "$PKG_LIVE"
+[[ "$BUILD_ERR" = *"$expected_restore"* ]] || pkg_problems="$pkg_problems 復旧手順なし"
 # 出力された手順を実際に実行して復元できることを確かめる
 rm -rf "$PKG_LIVE"
 mv "$PKG_BAK" "$PKG_LIVE"
@@ -1663,7 +1664,8 @@ else
         NODE_RC=$?
         node_problems=""
         [ "$NODE_RC" -eq 0 ] || node_problems="$node_problems exit=$NODE_RC"
-        echo "$NODE_OUT" | grep -qi "fnm" \
+        # 一時パスに偶然 fnm が含まれても、導入経路の変更とは判定しない。
+        echo "$NODE_OUT" | grep -q '^Setting up Node.js via fnm' \
             && node_problems="$node_problems オフライン tarball があるのに fnm へ落ちた"
         [ -x "$NODE_HOME/.local/node/bin/node" ] \
             || node_problems="$node_problems アクティブリンクが張られていない"

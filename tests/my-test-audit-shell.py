@@ -6,6 +6,7 @@ import platform
 import runpy
 import contextlib
 import io
+import json
 import re
 from unittest import mock
 import shutil
@@ -18,6 +19,55 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class AuditShellTests(unittest.TestCase):
+    def run_lsp_reproducer(self, body, output_root=None, repo=ROOT):
+        """実ランナーの終端判定へ、成功・欠落・非同期失敗の出力を注入する。"""
+        self.stub('emacs', body)
+        for command in ('clang', 'clangd'):
+            self.stub(command, 'exit 0\n')
+        straight = self.root / 'straight'
+        bootstrap = straight / 'repos/straight.el/bootstrap.el'
+        bootstrap.parent.mkdir(parents=True)
+        bootstrap.write_text('')
+        return self.run_cmd(
+            'python3', str(ROOT / 'tests/performance/run-lsp-live.py'),
+            '--repo', str(repo), '--straight', str(straight),
+            '--emacs', str(self.bin / 'emacs'),
+            '--output-root', str(output_root or self.root / 'lsp-result'), '--lines', '100000')
+
+    def test_lsp_reproducer_rejects_worktree_output(self):
+        (self.repo / 'early-init.el').write_text('')
+        self.assertEqual(self.run_cmd('git', 'init', '-q', str(self.repo)).returncode, 0)
+        self.assertEqual(self.run_cmd('git', 'add', 'early-init.el', cwd=self.repo).returncode, 0)
+        output = self.repo / 'generated-result'
+        result = self.run_lsp_reproducer('exit 0\n', output_root=output, repo=self.repo)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('作業ツリー外', result.stderr)
+        self.assertFalse(output.exists())
+
+    def test_lsp_reproducer_requires_completion_marker(self):
+        result = self.run_lsp_reproducer('exit 0\n')
+        self.assertNotEqual(result.returncode, 0, '操作未完了の exit 0 を成功にした')
+
+    def test_lsp_reproducer_rejects_async_error_after_success(self):
+        result = self.run_lsp_reproducer(
+            "printf '%s\\n' 'LSP_LIVE success nil cpu=1.0' "
+            "'Error running timer: fixture failure'\n")
+        self.assertNotEqual(result.returncode, 0, '非同期エラーを成功にした')
+
+    def test_lsp_reproducer_rejects_warning_after_success(self):
+        result = self.run_lsp_reproducer(
+            "printf '%s\\n' 'LSP_LIVE success nil cpu=1.0' "
+            "'Warning (fixture): shutdown warning'\n")
+        self.assertNotEqual(result.returncode, 0, '終了時の警告を成功にした')
+        metrics = json.loads((self.root / 'lsp-result/metrics.json').read_text())
+        self.assertEqual(metrics['process_exit_code'], 0)
+        self.assertEqual(metrics['warnings'], ['Warning (fixture): shutdown warning'])
+
+    def test_lsp_reproducer_accepts_completed_operations(self):
+        result = self.run_lsp_reproducer(
+            "printf '%s\\n' 'LSP_LIVE success nil cpu=1.0'\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='emacs-audit-test-')
         self.addCleanup(self.tmp.cleanup)
@@ -164,7 +214,7 @@ class AuditShellTests(unittest.TestCase):
         tree = self.package_tree()
         bootstrap = tree / 'repos/straight.el/bootstrap.el'
         bootstrap.parent.mkdir()
-        bootstrap.write_text("(provide 'straight)\n")
+        bootstrap.write_text(";;; -*- lexical-binding: t; -*-\n(provide 'straight)\n")
         shutil.copyfile(ROOT / 'early-init.el', self.repo / 'early-init.el')
         site = self.repo / 'loads/site-elisp'
         site.mkdir(parents=True)
@@ -176,7 +226,7 @@ class AuditShellTests(unittest.TestCase):
         init += ('(defun straight-rebuild-all ()\n'
                  '  (with-temp-file (expand-file-name "rebuild-ran" user-emacs-directory)\n'
                  '    (insert "rebuilt")))\n')
-        (self.repo / 'init.el').write_text(init)
+        (self.repo / 'init.el').write_text(';;; -*- lexical-binding: t; -*-\n' + init)
         (tree / 'repos/example/data').write_text('restored package')
         packed = self.setup_cmd('--packing-package')
         self.assertEqual(packed.returncode, 0, packed.stderr)
@@ -191,6 +241,22 @@ class AuditShellTests(unittest.TestCase):
         self.assertEqual((tree / 'repos/example/data').read_text(), 'restored package')
         self.assertFalse(tree.with_suffix('.bak').exists())
 
+    def test_extract_accepts_quoted_home_and_removes_staging(self):
+        """HOME の引用符をシェルや Elisp のコードへ混ぜない。"""
+        for name in ("home's directory", 'home "quoted" directory', "日本語 引用'あり"):
+            with self.subTest(name=name):
+                self.home = self.root / name
+                self.repo = self.home / '.emacs.d'
+                self.repo.mkdir(parents=True)
+                self.env['HOME'] = str(self.home)
+                self.env['LC_ALL'] = 'C'
+                tree = self.package_build_fixture()
+                result = self.setup_cmd('--extract-package')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue((self.repo / 'rebuild-ran').exists())
+                self.assertFalse(tree.with_suffix('.bak').exists())
+                self.assertEqual(list((self.repo / 'loads').glob('.extract-*')), [])
+
     def test_extract_keeps_backup_when_startup_errors_are_captured(self):
         diagnostic = 'fixture-private-error-details'
         tree = self.package_build_fixture(diagnostic)
@@ -201,6 +267,44 @@ class AuditShellTests(unittest.TestCase):
                          'original package')
         self.assertEqual((tree / 'repos/example/data').read_text(), 'restored package')
         self.assertNotIn(diagnostic, result.stdout + result.stderr)
+
+    def test_extract_recovery_commands_accept_quoted_home(self):
+        """C ロケール・日本語・引用符の HOME でも失敗時の案内から復旧できる。"""
+        for name in ("home's directory", 'home "quoted" directory', "日本語 引用'あり"):
+            with self.subTest(name=name):
+                self.home = self.root / name
+                self.repo = self.home / '.emacs.d'
+                self.repo.mkdir(parents=True)
+                self.env['HOME'] = str(self.home)
+                self.env['LC_ALL'] = 'C'
+                tree = self.package_build_fixture('fixture-startup-error')
+                result = self.setup_cmd('--extract-package')
+                self.assertNotEqual(result.returncode, 0)
+                commands = [line.strip() for line in result.stderr.splitlines()
+                            if line.strip().startswith(('rm -rf ', 'mv '))]
+                self.assertEqual(len(commands), 2, result.stderr)
+                script = '\n'.join(commands)
+                if name.startswith('日本語'):
+                    self.assertTrue(script.isascii(), script)
+                    self.assertIn("$'", script)
+                syntax = self.run_cmd('bash', '-n', '-c', script)
+                self.assertEqual(syntax.returncode, 0, syntax.stderr)
+                # 表示したコマンドを実行する前に、対象が fixture 内だけか確認する。
+                # C locale の %q が出す $'\\NNN' も Bash 本体で解釈する。
+                # 復旧処理を行わない関数へ差し替え、まず引数だけを照合する。
+                inspected = self.run_cmd(
+                    'bash', '-eu', '-c',
+                    "rm() { printf '%s\\0' rm \"$@\"; }; "
+                    "mv() { printf '%s\\0' mv \"$@\"; };\n" + script)
+                self.assertEqual(inspected.returncode, 0, inspected.stderr)
+                self.assertEqual(inspected.stdout.split('\0')[:-1],
+                                 ['rm', '-rf', str(tree), 'mv',
+                                  str(tree.with_suffix('.bak')), str(tree)])
+                restored = self.run_cmd('bash', '-eu', '-c', script)
+                self.assertEqual(restored.returncode, 0, restored.stderr)
+                self.assertEqual((tree / 'repos/example/data').read_text(), 'original package')
+                self.assertFalse(tree.with_suffix('.bak').exists())
+                self.assertEqual(list((self.repo / 'loads').glob('.extract-*')), [])
 
     def test_extract_keeps_backup_when_startup_error_api_is_missing(self):
         tree = self.package_build_fixture(None)
@@ -765,6 +869,30 @@ class AuditShellTests(unittest.TestCase):
         self.assertNotEqual(self.run_cmd('bash', str(script), 'bare', '1', str(out)).returncode, 0)
         self.assertEqual((out / 'bare-manifest.tsv').read_bytes(), manifest)
         self.assertEqual(log_path.read_bytes(), log)
+
+    @unittest.skipUnless(platform.system() == 'Linux', '実 pty の計測は Linux 専用')
+    def test_bench_runs_with_spaces_and_quotes_in_paths(self):
+        """実 script/pty を通し、実行ファイル名と checkout の境界を検査する。"""
+        fake = self.root / 'bench repo \'日本語\' "quoted"'
+        (fake / 'tests').mkdir(parents=True)
+        script = fake / 'tests/my-bench-run.sh'
+        shutil.copyfile(ROOT / 'tests/my-bench-run.sh', script)
+        (fake / 'early-init.el').write_text(';;; -*- lexical-binding: t; -*-\n')
+        self.assertEqual(self.run_cmd('git', 'init', '-q', str(fake)).returncode, 0)
+        self.assertEqual(self.run_cmd('git', '-C', str(fake), 'add', '.').returncode, 0)
+        emacs = self.bin / 'fixture emacs'
+        emacs.write_text('#!/bin/sh\nprintf "%s\\n" "$HOME" > "$HOME/observed-home"\n'
+                         'printf "MY_BENCH t1_window_setup=0.1\\nMY_BENCH end\\n"\n')
+        emacs.chmod(0o755)
+        self.env.update(LOADAVG_MAX='100000', RETRY_MAX='0', EMACS=str(emacs))
+        out = self.root / 'out space'
+        for mode in ('bare', 'now'):
+            with self.subTest(mode=mode):
+                result = self.run_cmd('bash', str(script), mode, '1', str(out))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(len((out / f'{mode}-manifest.tsv').read_text().splitlines()), 1)
+                bench = fake / 'var/cache/bench' / mode
+                self.assertEqual((bench / 'observed-home').read_text().strip(), str(bench))
 
     def test_lockfile_checker_detects_drift_missing_and_unlocked(self):
         check = runpy.run_path(str(ROOT / 'tests/my-check-lockfile.py'))['check']
