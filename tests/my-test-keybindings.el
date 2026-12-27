@@ -154,6 +154,21 @@
   (should (equal (which-key--maybe-replace '("C-c z" . "unknown-operation"))
                  '("C-c z" . "unknown-operation"))))
 
+(ert-deftest my-test-keybindings-which-key-dictionary ()
+  "全登録コマンドを完全一致で訳し、他のコマンドには後続の規則を適用する。"
+  :tags '(:keybinding)
+  (require 'which-key)
+  (dolist (entry (append my/key-guide-commands my/key-guide--cpp-commands
+                         my/key-guide--extra-descriptions))
+    (should (equal (which-key--maybe-replace (cons "C-c z" (symbol-name (cdr entry))))
+                   (cons "C-c z" (car entry)))))
+  (let ((which-key-replacement-alist
+         (append which-key-replacement-alist
+                 '(((nil . ".*save-buffer.*") . (nil . "後続の説明"))))))
+    (dolist (name '("save-buffer-extra" "other-save-buffer"))
+      (should (equal (which-key--maybe-replace (cons "C-c z" name))
+                     '("C-c z" . "後続の説明"))))))
+
 (ert-deftest my-test-keybindings-which-key-group-commands ()
   "同一コマンドのキーをまとめ、別コマンド・prefix・非表示を区別すること。"
   :tags '(:keybinding)
