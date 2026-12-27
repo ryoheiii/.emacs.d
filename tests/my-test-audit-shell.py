@@ -443,6 +443,44 @@ class AuditShellTests(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertNotIn('OK:', r.stdout)
 
+    def test_fnm_install_only_takes_ownership_of_new_directory(self):
+        """fnm 本体だけが欠落していても既存バージョンを巻き込まない。"""
+        # ホストの fnm にも配布元にもアクセスさせず、導入処理だけを模擬する。
+        (self.bin / 'fnm').unlink()
+        self.env['PATH'] = str(self.bin)
+        for command in ('bash', 'uname', 'find', 'sort', 'tail', 'dirname', 'mkdir', 'cp', 'rm'):
+            (self.bin / command).symlink_to(shutil.which(command, path=os.defpath))
+        self.stub('fixture-fnm', 'case "$1" in env) echo ":";; esac\n')
+        self.env['FIXTURE_FNM'] = str(self.bin / 'fixture-fnm')
+        self.stub('curl', """echo 'mkdir -p "$2" && cp "$FIXTURE_FNM" "$2/fnm"'\n""")
+        self.stub('node', 'echo v22.0.0\n')
+        self.stub('npm', 'echo 10.0.0\n')
+        fnm = self.home / '.local/share/fnm'
+        sentinel = fnm / 'node-versions/v20/keep'
+        for existing in (False, True):
+            with self.subTest(existing=existing):
+                if existing:
+                    sentinel.parent.mkdir(parents=True)
+                    sentinel.write_text('keep')
+                result = self.setup_cmd('--setup-node')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue((fnm / 'fnm').is_file())
+                result = self.setup_cmd('--uninstall-node')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(fnm.exists(), existing)
+                if existing:
+                    self.assertEqual(sentinel.read_text(), 'keep')
+
+    def test_uninstall_node_ignores_linked_fnm_marker(self):
+        fnm = self.home / '.local/share/fnm'
+        fnm.mkdir(parents=True)
+        sentinel = fnm / 'keep'
+        sentinel.write_text('keep')
+        (fnm / '.installed-by-emacs-setup').symlink_to(sentinel)
+        result = self.setup_cmd('--uninstall-node')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(sentinel.is_file())
+
     def test_fnm_env_and_runtime_failures_propagate(self):
         self.stub('node', 'echo v22.0.0\n')
         self.stub('npm', 'echo 10.0.0\n')
@@ -719,6 +757,43 @@ class AuditShellTests(unittest.TestCase):
                 else:
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(active.readlink(), live)
+
+    def test_uninstall_node_preserves_unrelated_directories(self):
+        active = self.home / '.local/node'
+        base = self.home / '.local/share/nodejs'
+        for relative in ('custom', 'nested/node-v22.0.0-linux-x64', 'node-v22.0.0-linux-x64.bak'):
+            with self.subTest(relative=relative):
+                target = base / relative
+                target.mkdir(parents=True)
+                sentinel = target / 'keep'
+                sentinel.write_text('keep')
+                active.symlink_to(target)
+                result = self.setup_cmd('--uninstall-node')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(sentinel.is_file())
+                active.unlink(missing_ok=True)
+
+    def test_uninstall_node_preserves_linked_install_base(self):
+        base = self.home / '.local/share/nodejs'
+        base.parent.mkdir(parents=True)
+        external = self.root / 'external-nodejs'
+        target = external / 'node-v22.0.0-linux-x64'
+        target.mkdir(parents=True)
+        base.symlink_to(external)
+        (self.home / '.local/node').symlink_to(base / target.name)
+        result = self.setup_cmd('--uninstall-node')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(target.is_dir())
+        self.assertTrue(base.is_symlink())
+
+    def test_uninstall_node_does_not_assume_unreadable_base_is_empty(self):
+        base = self.home / '.local/share/nodejs'
+        base.mkdir(parents=True)
+        (self.home / '.local/node').symlink_to(base / 'missing')
+        self.stub('ls', 'exit 9\n')
+        result = self.setup_cmd('--uninstall-node')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(base.is_dir())
 
     def test_uninstall_node_removes_link_whose_target_parent_is_missing(self):
         # readlink -f はリンク先の親ディレクトリが無いと失敗する。set -e で黙って止まらず、

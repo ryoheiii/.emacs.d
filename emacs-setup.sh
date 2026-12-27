@@ -18,6 +18,7 @@ readonly EMACS_INSTALL_PREFIX="$HOME/.local"
 readonly NODE_DL_DIR="$DL_DIR/node"
 readonly NODE_INSTALL_BASE="$HOME/.local/share/nodejs"
 readonly NODE_ACTIVE_LINK="$HOME/.local/node"
+readonly NODE_INSTALL_NAME_PATTERN='^node-v[0-9]+\.[0-9]+\.[0-9]+-linux-(x64|arm64|armv7l)$'
 # fnm をこのスクリプトが導入したことを示す印。--uninstall-node の削除判定に使う。
 readonly FNM_OWNED_MARKER=".installed-by-emacs-setup"
 # setup-clangd（公式安定版バイナリと、端末・Emacs 共通の実行入口）
@@ -212,7 +213,7 @@ setup_node_offline() (
     mkdir -p "$NODE_INSTALL_BASE"
     members="$(tar -tf "$tarball")"
     topdir="${members%%/*}"
-    if [[ ! "$topdir" =~ ^node-v[0-9]+\.[0-9]+\.[0-9]+-linux-(x64|arm64|armv7l)$ ]]; then
+    if [[ ! "$topdir" =~ $NODE_INSTALL_NAME_PATTERN ]]; then
         echo "Error: Node.js アーカイブの最上位ディレクトリが不正です。" >&2
         exit 1
     fi
@@ -359,6 +360,11 @@ setup_node_fnm() {
 
     # fnm インストール
     if ! command -v fnm &>/dev/null && [ ! -x "$FNM_DIR/fnm" ]; then
+        # fnm 本体が無くても以前の node-versions や設定が残っていることがある。
+        local new_dir=no
+        if [ ! -e "$FNM_DIR" ] && [ ! -L "$FNM_DIR" ]; then
+            new_dir=yes
+        fi
         echo "Installing fnm to $FNM_DIR ..."
         curl -fsSL https://fnm.vercel.app/install | bash -s -- \
             --install-dir "$FNM_DIR" --skip-shell
@@ -367,10 +373,10 @@ setup_node_fnm() {
             echo "Error: fnm installation failed." >&2
             exit 1
         fi
-        # このスクリプトが導入したことを記録する。
-        # --uninstall-node は、この印がある場合だけ fnm ディレクトリごと削除する
-        # （既存 fnm を流用したときに、利用者の全 Node バージョンを消さないため）。
-        : > "$FNM_DIR/$FNM_OWNED_MARKER"
+        # --uninstall-node で丸ごと削除してよい新規導入先だけに印を付ける。
+        if [ "$new_dir" = yes ] && [ ! -L "$FNM_DIR" ]; then
+            : > "$FNM_DIR/$FNM_OWNED_MARKER"
+        fi
     fi
 
     export PATH="$FNM_DIR:$PATH"
@@ -436,7 +442,7 @@ uninstall_node() {
         # readlink -f は親ディレクトリが無いと無出力で失敗するため、先に生の readlink で
         # リンク値を読み、リンク先が実在するときだけ正規化する。readlink 自体の失敗は
         # dangling link と区別して握り潰さない。
-        local target="" link_value
+        local target="" link_value real_install_base=""
         if ! link_value="$(readlink "$NODE_ACTIVE_LINK")"; then
             echo "Error: $NODE_ACTIVE_LINK のリンク値を読めません。" >&2
             exit 1
@@ -446,6 +452,12 @@ uninstall_node() {
                 echo "Error: $NODE_ACTIVE_LINK のリンク先を解決できません。" >&2
                 exit 1
             fi
+            if [ -d "$NODE_INSTALL_BASE" ] && [ ! -L "$NODE_INSTALL_BASE" ]; then
+                if ! real_install_base="$(readlink -f "$NODE_INSTALL_BASE")"; then
+                    echo "Error: $NODE_INSTALL_BASE を解決できません。" >&2
+                    exit 1
+                fi
+            fi
         fi
         rm -f "$NODE_ACTIVE_LINK"
         if [ -n "$target" ]; then
@@ -454,19 +466,26 @@ uninstall_node() {
             echo "Removed symlink: $NODE_ACTIVE_LINK (dangling -> $link_value)"
         fi
 
-        # リンク先が NODE_INSTALL_BASE 配下の場合のみ削除（任意ディレクトリ削除を防止）
-        local real_install_base
-        real_install_base="$(readlink -f "$NODE_INSTALL_BASE" 2>/dev/null || echo "$NODE_INSTALL_BASE")"
-        if [ -d "$target" ] && [[ "$target" == "$real_install_base"/* ]]; then
+        # 旧版も含め、導入先直下の正規の版名だけを対象とする。退避先や任意の子孫は残す。
+        if [ -d "$target" ] && [ -n "$real_install_base" ] &&
+           [ "${target%/*}" = "$real_install_base" ] &&
+           [[ ${target##*/} =~ $NODE_INSTALL_NAME_PATTERN ]]; then
             rm -rf "$target"
             echo "Removed directory: $target"
         elif [ -d "$target" ]; then
-            echo "Warning: Skipped deletion of $target (outside $NODE_INSTALL_BASE)" >&2
+            echo "Warning: Skipped deletion of $target (unknown Node.js installation)" >&2
         fi
 
         # インストールベースディレクトリが空なら削除
-        if [ -d "$NODE_INSTALL_BASE" ] && [ -z "$(ls -A "$NODE_INSTALL_BASE")" ]; then
-            rmdir "$NODE_INSTALL_BASE"
+        if [ -d "$NODE_INSTALL_BASE" ] && [ ! -L "$NODE_INSTALL_BASE" ]; then
+            local remaining
+            if ! remaining="$(ls -A "$NODE_INSTALL_BASE")"; then
+                echo "Error: $NODE_INSTALL_BASE の内容を確認できません。" >&2
+                exit 1
+            fi
+            if [ -z "$remaining" ]; then
+                rmdir "$NODE_INSTALL_BASE"
+            fi
         fi
         found=true
     fi
@@ -476,7 +495,8 @@ uninstall_node() {
     # 削除しない。このスクリプトが導入した印がある場合だけディレクトリごと消す。
     local FNM_DIR="$HOME/.local/share/fnm"
     if [ -d "$FNM_DIR" ]; then
-        if [ -e "$FNM_DIR/$FNM_OWNED_MARKER" ]; then
+        if [ ! -L "$FNM_DIR" ] && [ -f "$FNM_DIR/$FNM_OWNED_MARKER" ] &&
+           [ ! -L "$FNM_DIR/$FNM_OWNED_MARKER" ]; then
             rm -rf "${FNM_DIR:?}"
             echo "Removed fnm directory: $FNM_DIR"
             found=true
