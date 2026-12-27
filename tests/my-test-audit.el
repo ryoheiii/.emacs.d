@@ -817,7 +817,12 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
           (narrow-to-region 3 (- (point-max) 2))
           (let* ((markdown-command-needs-filename t)
                  (markdown-command "cat")
+                 saved
+                 (markdown-after-export-hook
+                  (list (lambda ()
+                          (add-hook 'before-save-hook (lambda () (setq saved t)) nil t))))
                  (output (my-markdown-export t)))
+            (should saved)
             (with-temp-buffer
               (insert-file-contents output)
               (should (search-forward "<pre>本文  \n</pre>" nil t))

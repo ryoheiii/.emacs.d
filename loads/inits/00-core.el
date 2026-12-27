@@ -65,10 +65,14 @@ idle 自動保存では光らせない。"
 ;; シェルスクリプト（shebangがあるファイル）の保存時に実行権を付与
 (add-hook 'after-save-hook 'executable-make-buffer-file-executable-if-script-p)
 
+(defvar my/preserve-trailing-whitespace nil
+  "変換結果をそのまま保存する間は non-nil。")
+
 (defun my/delete-trailing-whitespace-except-markdown ()
   "明示保存時に行末の空白を削除する。
 無変換で開いたファイルのバイト列、Markdown の改行、パッチの空白は保持する。"
   (unless (or my/auto-save-visited-in-progress
+              my/preserve-trailing-whitespace
               find-file-literally
               (derived-mode-p 'markdown-mode 'diff-mode))
     (delete-trailing-whitespace)))

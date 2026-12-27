@@ -66,6 +66,7 @@
 (defvar markdown-export-kill-buffer)
 (defvar markdown-before-export-hook)
 (defvar markdown-after-export-hook)
+(defvar my/preserve-trailing-whitespace)
 
 (defun my/markdown-quote-pandoc-args (original &rest args)
   "ファイル名を渡す設定で Pandoc がシェル経由になる場合だけ引数を引用する。"
@@ -138,8 +139,7 @@
             (my/markdown-render-html html))
           (run-hooks 'markdown-after-export-hook)
           ;; <pre> などの行末空白は変換結果の一部。
-          (let ((before-save-hook (remq #'my/delete-trailing-whitespace-except-markdown
-                                        before-save-hook)))
+          (let ((my/preserve-trailing-whitespace t))
             (save-buffer)))))
     (when (buffer-modified-p) (save-buffer))
     (when markdown-export-kill-buffer (kill-buffer html))
