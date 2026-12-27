@@ -779,7 +779,7 @@ setup_env() {
 
     ### 両方の環境 (GUI & TUI) で必要なもの
     ## 必須（build-essential を先にインストールして GCC を確保）
-    sudo apt-get install -y build-essential autoconf automake texinfo git libtool
+    sudo apt-get install -y build-essential autoconf automake texinfo git libtool wget
 
     ## GCC バージョン検出（libgccjit 用）
     # gcc は build-essential でここまでに入る。事前チェックには含めない。

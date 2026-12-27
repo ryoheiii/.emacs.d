@@ -1291,7 +1291,7 @@ gui_problems=""
 echo "$SETUP_DEFAULT_LOG" | grep -q 'xorg-dev' || gui_problems="$gui_problems 既定でGUI未導入"
 echo "$SETUP_NOGUI_LOG" | grep -q 'xorg-dev' && gui_problems="$gui_problems gui=noでGUI導入"
 echo "$SETUP_NOGUI_LOG" | grep -q 'libncurses-dev' || gui_problems="$gui_problems gui=noでTUI未導入"
-for pkg in pandoc clangd mozc-server emacs-mozc-bin ripgrep; do
+for pkg in wget pandoc clangd mozc-server emacs-mozc-bin ripgrep; do
     echo "$SETUP_NOGUI_LOG" | grep -q "$pkg" || gui_problems="$gui_problems gui=noで${pkg}未導入"
 done
 if [ -z "$gui_problems" ]; then
