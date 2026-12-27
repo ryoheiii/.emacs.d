@@ -68,7 +68,7 @@
 ;; 起動時に開いた c++-ts-mode では親モードの読み込みが保留され、
 ;; 次のタグ移動で外部ドライブの全スニペットを同期走査することがある。
 (defvar-local my/yas--deferred nil
-  "タグ移動中にスニペットの初回読み込みを保留したか。")
+  "スニペットの初回読み込みを保留したか。")
 
 (defun my/yas--tag-jump-p ()
   "Eglot と GNU Global で共通のタグ選択処理が実行中か返す。"
@@ -91,10 +91,9 @@
                      (eq t (while-no-input (my/yas--ensure-cc)))))
         (run-with-idle-timer 2 nil #'my/yas--idle-load buffer)))))
 
-(defun my/yas--defer-tag-jump ()
-  "タグ移動中の初回走査を、移動先での入力待ちまで延期する。"
-  (when (and (my/yas--tag-jump-p)
-             (bound-and-true-p yas-minor-mode)
+(defun my/yas--defer-cc ()
+  "C/C++ の未読スニペットを入力待ちか最初の利用時に読み込む。"
+  (when (and (bound-and-true-p yas-minor-mode)
              (derived-mode-p 'c-mode 'c++-mode 'c-ts-mode 'c++-ts-mode)
              (seq-some (lambda (mode) (gethash mode yas--scheduled-jit-loads))
                        (yas--modes-to-activate)))
@@ -102,6 +101,15 @@
       (setq my/yas--deferred t)
       (run-with-idle-timer 2 nil #'my/yas--idle-load (current-buffer)))
     t))
+
+(defun my/yas--defer-tag-jump ()
+  "タグ移動中の初回走査を、移動先での入力待ちまで延期する。"
+  (and (my/yas--tag-jump-p) (my/yas--defer-cc)))
+
+(defun my/yas-defer-open-cc ()
+  "再読み込み時に既存の派生モードで保留された親モードの候補も補う。"
+  (dolist (buffer (buffer-list))
+    (with-current-buffer buffer (my/yas--defer-cc))))
 
 (defun my/yas-personal-snippet-dirs (&optional root)
   "個人スニペットの top-level ディレクトリ一覧を返す。

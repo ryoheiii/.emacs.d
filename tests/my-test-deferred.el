@@ -278,6 +278,22 @@
     (should (memq 'c-mode (mapcar #'yas--table-mode (yas--get-snippet-tables))))
     (should (> (hash-table-count (yas--table-hash (yas--table-get-create 'c-mode))) 0))))
 
+(ert-deftest my-test-deferred-yasnippet-initial-ts-buffer ()
+  "既に開いた TS バッファでも再読み込み後の初回から親モードの候補が使える。"
+  :tags '(:deferred)
+  (require 'yasnippet)
+  (with-temp-buffer
+    (setq major-mode 'c++-ts-mode)
+    (let ((major-mode-remap-alist '((c++-mode . c++-ts-mode)))
+          (yas--scheduled-jit-loads (make-hash-table))
+          (loads 0))
+      (yas-minor-mode 1)
+      (yas--schedule-jit 'c++-mode (lambda () (cl-incf loads)))
+      (run-hooks 'yas-after-reload-hook)
+      (should (zerop loads))
+      (yas--get-snippet-tables)
+      (should (= loads 1)))))
+
 (ert-deftest my-test-deferred-yasnippet-tag-jump ()
   "タグ移動中は読み込まず、待機前に展開しても初回の候補を落とさない。"
   :tags '(:deferred)
