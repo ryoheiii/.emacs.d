@@ -96,13 +96,13 @@
 
 (defun my/gtags--call (&rest args)
   "呼び出し元が選んだ `default-directory' で GNU Global を ARGS で実行する。
-終了コード 0 と 1（一致なし）以外はエラーとして通知する。"
+終了コード 1 は出力が空のときだけ一致なしとみなす。"
   (my/gtags--with-output-buffer
     (let ((status (condition-case err
                       ;; リモートでは接続先の GTAGS を検索し、ローカルでは通常どおり実行する。
                       (apply #'process-file "global" nil t nil args)
                     (file-missing (user-error "%s" (error-message-string err))))))
-      (unless (and (integerp status) (memq status '(0 1)))
+      (unless (or (eql status 0) (and (eql status 1) (zerop (buffer-size))))
         (user-error "global エラー (exit %s): %s"
                     status (string-trim (buffer-string)))))
     (buffer-string)))
@@ -118,7 +118,7 @@
                 "%[[:xdigit:]][[:xdigit:]]"
                 (lambda (encoded)
                   (pcase (downcase encoded)
-                    ("%3a" ":") ("%25" "%") (_ encoded)))
+                    ("%3a" ":") ("%25" "%") ("%0a" "\n") (_ encoded)))
                 path t t)))
   ;; 絶対パスは expand-file-name の基準ディレクトリを無視する。
   (when (string-prefix-p "/" path)
@@ -130,7 +130,7 @@
   (let* ((root (my/gtags--project-root))
          ;; 相対パスを復元する基準と同じ場所で実行し、親を二度探さない。
          (output (let ((default-directory root))
-                   (my/gtags--call "--result=grep" "--encode-path=:%" flag "--" input)))
+                   (my/gtags--call "--result=grep" "--encode-path=:%\n" flag "--" input)))
          ;; 同じファイルの参照が多数ある場合も、パス変換は検索中に一度だけ行う。
          (paths (make-hash-table :test #'equal))
          (xrefs '()))
@@ -190,7 +190,7 @@ DEFAULT は編集可能な初期入力。LSP-P が non-nil なら Global の不�
   "FETCHER の結果を、1 件でも明示選択してから表示する.
 ALIST は xref の表示設定。複数件は Consult のプレビューを使う。"
   (let ((xrefs (funcall fetcher)))
-    (if (= (length xrefs) 1)
+    (if (length= xrefs 1)
         (let* ((item (car xrefs))
                (loc (xref-item-location item))
                (label (format "%s:%s: %s" (xref-location-group loc)
@@ -269,7 +269,7 @@ GTAGSROOT / GTAGSDBPATH / GTAGSLIBPATH の順。"
                  (when (eql 0 (condition-case nil
                                   (call-process "global" nil '(t nil) nil "-p")
                                 (file-error nil)))
-                   (let ((output (string-trim (buffer-string))))
+                   (let ((output (string-remove-suffix "\n" (buffer-string))))
                      (unless (string-empty-p output)
                        (file-name-as-directory (expand-file-name output)))))))))
     (setq my/gtags--db-dirs (assoc-delete-all (cons root env) my/gtags--db-dirs))
@@ -319,7 +319,10 @@ GTAGSROOT / GTAGSDBPATH / GTAGSLIBPATH の順。"
 
 (defun my/gtags--list-candidates (flag)
   "FLAG の検索で使う名前を `global -c' で全て列挙する."
-  (split-string (my/gtags--call "-c" flag "--" "") "\n" t))
+  ;; ファイル名には改行を含められるため、パスの区切りには NUL を使う。
+  (if (equal flag "-P")
+      (split-string (my/gtags--call "-c" flag "--print0" "--" "") "\0" t)
+    (split-string (my/gtags--call "-c" flag "--" "") "\n" t)))
 
 (defun my/gtags--fetch-candidates (flag dbdir env)
   "FLAG の名前を列挙し、DBDIR が列挙の前後で変わらなければ ENV と組で保持する."
