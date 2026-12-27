@@ -149,7 +149,7 @@ ORIG は eglot-imenu、ARGS はその引数。公開契約の返り値は alist 
 .clangd 単独 (CDB なし) のプロジェクトも意図的に自動起動対象とする."
     (when (and buffer-file-name
                (string-match-p my/eglot-cc-file-regexp buffer-file-name)
-               (executable-find "clangd")
+               (executable-find "clangd" t)
                (my/eglot-cc-project-p))
       (eglot-ensure)))
   (defvar-local my/eglot-inlay-session nil

@@ -67,7 +67,7 @@ cons 形式は組み込み grep-default-command が型エラーになるため�
 NO-CLANGD が non-nil なら clangd 不在環境を模擬する。"
   (let (called)
     (cl-letf (((symbol-function 'executable-find)
-               (lambda (command)
+               (lambda (command &optional _remote)
                  (and (not no-clangd)
                       (string= command "clangd")
                       "/stub/clangd")))
@@ -104,6 +104,27 @@ NO-CLANGD が non-nil なら clangd 不在環境を模擬する。"
           (should-not (my-test-cpp-config--eglot-called-p with-cdb "sample.cpp" t))
           (should-not (my-test-cpp-config--eglot-called-p with-cdb nil)))
       (delete-directory root t))))
+
+(ert-deftest my-test-cpp-config-eglot-remote-clangd ()
+  "TRAMP の C/C++ では接続先に clangd があるときだけ起動する。"
+  :tags '(:cpp-config)
+  (require 'tramp)
+  (with-temp-buffer
+    (setq default-directory "/ssh:stub:/project/"
+          buffer-file-name (concat default-directory "sample.cpp"))
+    (dolist (installed '(t nil))
+      (let (called)
+        (cl-letf (((symbol-function 'my/eglot-cc-project-p) (lambda () t))
+                  ((symbol-function 'executable-find)
+                   (lambda (command &optional remote)
+                     (should (equal command "clangd"))
+                     ;; ローカルと接続先で導入状態を逆にする。
+                     (when (if (and remote (file-remote-p default-directory))
+                               installed (not installed))
+                       "/bin/clangd")))
+                  ((symbol-function 'eglot-ensure) (lambda () (setq called t))))
+          (my/eglot-cc-maybe-ensure)
+          (should (eq called installed)))))))
 
 ;;; tree-sitter 段階移行
 ;; 文法が無い環境では cc-mode へ自動フォールバックすることが

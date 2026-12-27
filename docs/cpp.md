@@ -50,6 +50,7 @@ cc-mode を使い続けるには `custom/custom.el` に `(setq my/use-treesit-fo
 | 3 | どちらも無い | cape（バッファ内の単語・言語のキーワード・ファイル名）+ GNU Global のタグ補完（`C-t` と共有するキャッシュ） |
 
 - 段 1 の条件を満たすプロジェクトでは、`.c` `.cc` `.C` `.cpp` `.cxx` `.h` `.hh` `.hpp` `.hxx` を開いた時点で eglot が自動起動する。
+  TRAMP で開いた場合は接続先に `clangd` があるかを確認する。
   `compile_commands.json` は各ソースのコンパイルコマンドを記録したファイルで、解析時のインクルード先やマクロを clangd に伝える。
   上位ディレクトリと `build/` 配下から探す。この設定では生成しないので、CMake などのビルド系で作る。`.clangd` は clangd 用の設定ファイル。
 - 補完を確定しても `#include` は自動挿入しない。
