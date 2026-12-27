@@ -245,8 +245,8 @@ FIXTURE_INDEX="$TEST_DIR/tests/fixtures/emacs-index.html"
 assert_list_output() {
     local desc="$1" expected="$2" index_url="$3"
     local actual
-    actual="$(EMACS_SETUP_INDEX_URL="$index_url" "$SCRIPT" --list 2>/dev/null)"
-    if [ "$actual" = "$expected" ]; then
+    if actual="$(EMACS_SETUP_INDEX_URL="$index_url" "$SCRIPT" --list 2>/dev/null)" \
+        && [ "$actual" = "$expected" ]; then
         record_pass "$desc"
     else
         record_fail "$desc — expected [$expected] got [$actual]"
@@ -276,6 +276,27 @@ if [ "$LIST_EMPTY_RC" -ne 0 ] && echo "$LIST_EMPTY_ERR" | grep -q "抽出でき�
     record_pass "list fails loudly on empty index"
 else
     record_fail "list fails loudly on empty index (exit=$LIST_EMPTY_RC, err=$LIST_EMPTY_ERR)"
+fi
+
+# 最終段の uniq が成功しても、途中で失敗した処理の出力を一覧として返さない。
+LIST_PARTIAL="$(harness_mktemp)" || harness_fatal "一時ディレクトリを作成できません。"
+cat > "$LIST_PARTIAL/sort" <<'SORTSTUB'
+#!/bin/bash
+cat >/dev/null
+printf '30.2\n'
+touch "$LIST_MARKER"
+exit 9
+SORTSTUB
+chmod +x "$LIST_PARTIAL/sort" || harness_fatal "sort スタブを作成できません。"
+if PATH="$LIST_PARTIAL:$PATH" LIST_MARKER="$LIST_PARTIAL/ran" \
+    EMACS_SETUP_INDEX_URL="file://$FIXTURE_INDEX" "$SCRIPT" --list \
+    >"$LIST_PARTIAL/out" 2>"$LIST_PARTIAL/err"; then
+    record_fail "一覧の一部を出力した後の失敗を見逃した"
+elif [ -f "$LIST_PARTIAL/ran" ] && [ ! -s "$LIST_PARTIAL/out" ] \
+    && grep -q "抽出できませんでした" "$LIST_PARTIAL/err"; then
+    record_pass "一覧の抽出失敗時は部分結果を出力しない"
+else
+    record_fail "一覧の抽出失敗時に部分結果を出力したか、別の原因で停止した"
 fi
 
 # 既定の取得先が組み立てられることを検査する。fixture テストは URL を上書きするため、

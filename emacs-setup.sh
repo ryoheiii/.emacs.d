@@ -959,11 +959,9 @@ treesit_prereqs_ready_p() {
 #     validate_version も英字付きを弾くため、一覧から除外するのが整合する。
 parse_emacs_version_list() {
     local versions
-    # grep が 0 件マッチで 1 を返すと pipefail によりパイプライン全体が失敗する。
-    # 裸の代入は errexit の免除対象ではないため、|| true を付けないと
-    # 下の空チェックへ到達せずスクリプトが無言で終了する。
+    # 途中で失敗した場合は、既に得られた版も一覧として出力しない。
     versions=$(grep -oP 'emacs-\K[0-9]+\.[0-9]+(?:\.[0-9]+)?(?=\.tar\.gz)' \
-        | sort -V | uniq) || true
+        | sort -V | uniq) || return 1
     if [ -z "$versions" ]; then
         return 1
     fi
