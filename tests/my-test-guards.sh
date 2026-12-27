@@ -116,8 +116,10 @@ if [ "$MY_TTY_TEST_PHASE" != "$SKIP_PHASE" ]; then
 fi
 STUB
     chmod +x "$tty_dir/bin/emacs"
+    # script が起動するシェルでも、一時パスを単一のコマンド名として扱う。
+    mkdir "$tty_dir/tmp dir"
     for phase in write read; do
-        if output="$(SKIP_PHASE="$phase" "$MAKE_CMD" test-tty-live \
+        if output="$(TMPDIR="$tty_dir/tmp dir" SKIP_PHASE="$phase" "$MAKE_CMD" test-tty-live \
                 EMACS="$tty_dir/bin/emacs" STRAIGHT_DIR="$tty_dir/straight" 2>&1)"; then
             record_fail "端末テストの早期終了を見逃した ($phase)"
         elif [[ $output = *"tty-live 未完走: $phase"* ]]; then

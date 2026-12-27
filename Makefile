@@ -275,7 +275,8 @@ test-tty-live: | prepare-straight
 	$(SHELL) -eu -c "$$MY_TTY_LIVE_SETUP"; \
 	sh -n "$$test_root/run-tty-test.sh"; \
 	for phase in write read; do \
-		MY_TTY_TEST_PHASE="$$phase" timeout $(MY_TTY_LIVE_TIMEOUT) script -qec "$$test_root/run-tty-test.sh" /dev/null; \
+		MY_TTY_TEST_PHASE="$$phase" SHELL=/bin/sh timeout $(MY_TTY_LIVE_TIMEOUT) \
+			script -qec 'exec "$$test_root/run-tty-test.sh"' /dev/null; \
 		if [ ! -f "$$test_root/tty-complete-$$phase" ]; then \
 			printf 'tty-live 未完走: %s\n' "$$phase" >&2; \
 			exit 1; \
