@@ -119,16 +119,20 @@ class DriverLifecycleTests(unittest.TestCase):
         launch.assert_not_called()
 
     @contextlib.contextmanager
-    def running_fixture(self, driver, output, parent_exit=None):
+    def running_fixture(self, driver, output, parent_exit=None, *, close_output=False):
         """make の代わりに、別セッションの孫を作る実 Python を起動する。"""
         real_popen, monotonic = subprocess.Popen, time.monotonic
         child_ids, child_descriptors, processes = [], [], []
         ready = self.root / (output.name + "-child")
-        source = ("import pathlib,subprocess,sys,time\n"
+        # 孫にも出力を継承させない場合は、孫の起動前に両方の記述子を閉じる。
+        setup = "os.close(1)\nos.close(2)\n" if close_output else ""
+        report = "" if close_output else "print('fixture ready',flush=True)\n"
+        source = ("import os,pathlib,subprocess,sys,time\n"
+                  f"{setup}"
                   "p=subprocess.Popen([sys.executable,'-c','import time; time.sleep(300)'], "
                   "start_new_session=True)\n"
                   "pathlib.Path(sys.argv[1]).write_text(str(p.pid))\n"
-                  "print('fixture ready',flush=True)\n"
+                  f"{report}"
                   + ("time.sleep(300)\n" if parent_exit is None else f"sys.exit({parent_exit})\n"))
 
         def launch(_command, **kwargs):
@@ -239,6 +243,33 @@ class DriverLifecycleTests(unittest.TestCase):
             result = json.loads((output / "c-mode.json").read_text())
             self.assertTrue(result["outer_timeout"])
             self.assertFalse(result["valid_performance_measurement"])
+
+    def test_single_timeout_after_pipe_eof_stops_descendants(self):
+        """出力を閉じた親の終了待ちにも、起動からの残り時間を適用する。"""
+        output = self.root / "closed-pipe"
+        with self.running_fixture(SINGLE, output, close_output=True) as (namespace, processes, children):
+            ticks = itertools.chain([0], itertools.repeat(659.9))
+            clock = types.SimpleNamespace(monotonic=lambda: next(ticks))
+
+            def watchdog(_signal, _frame):
+                raise AssertionError("出力終了後も親を待っている")
+
+            previous = signal.signal(signal.SIGALRM, watchdog)
+            try:
+                signal.setitimer(signal.ITIMER_REAL, 2)
+                with mock.patch.dict(namespace, {"time": clock}), contextlib.redirect_stdout(io.StringIO()):
+                    with self.assertRaises(SystemExit) as error:
+                        SINGLE["main"]()
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                signal.signal(signal.SIGALRM, previous)
+            self.assertNotEqual(error.exception.code, 0)
+            self.assert_stopped(processes, children)
+            result = json.loads((output / "c-mode.json").read_text())
+            self.assertTrue(result["outer_timeout"])
+            self.assertEqual(result["exit_status"], -signal.SIGKILL)
+            self.assertFalse(result["valid_performance_measurement"])
+            self.assertEqual(json.loads((output / "summary.json").read_text()), [result])
 
     def test_scope_preserves_existing_child_and_subreaper_setting(self):
         """開始前の子を巻き込まず、Linux の設定を元へ戻す。"""

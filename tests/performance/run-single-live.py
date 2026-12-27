@@ -14,6 +14,8 @@ import time
 
 from process_cleanup import ChildProcessScope, process_cleanup_available
 
+MODE_TIMEOUT_SECONDS = 660
+
 
 def assess_log(text, exit_status, timed_out=False):
     """外側の終了状態と実端末ログから検証の成功可否を返す。"""
@@ -87,6 +89,14 @@ def main():
                    "MY_TTY_LIVE_TIMEOUT=300", "TEST_TREESIT_DIR=" + grammar]
         log = output / (mode + ".log")
         started = time.monotonic()
+
+        def remaining():
+            """ログ読み取りと出力終了後のプロセス待機で、同じ制限時間を使う。"""
+            seconds = MODE_TIMEOUT_SECONDS - (time.monotonic() - started)
+            if seconds <= 0:
+                raise subprocess.TimeoutExpired(command, MODE_TIMEOUT_SECONDS)
+            return seconds
+
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
         pending = ""
         starts, metrics = {}, {}
@@ -99,11 +109,7 @@ def main():
                 with selectors.DefaultSelector() as selector:
                     selector.register(process.stdout, selectors.EVENT_READ)
                     while selector.get_map():
-                        if not timed_out and time.monotonic() - started > 660:
-                            timed_out = True
-                            scope.stop()
-                            break
-                        for key, _ in selector.select(1):
+                        for key, _ in selector.select(min(1, remaining())):
                             chunk = os.read(key.fd, 65536)
                             if not chunk:
                                 selector.unregister(key.fileobj)
@@ -131,7 +137,11 @@ def main():
                                         "imenu_cpu_seconds": float(imenu_cpu),
                                         "idle_at_start": float(idle),
                                     }
-                code = process.wait()
+                code = process.wait(timeout=remaining())
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                scope.stop()
+                code = process.returncode
             finally:
                 process.stdout.close()
         text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", log.read_text(errors="replace"))
