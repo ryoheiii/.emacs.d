@@ -2556,6 +2556,20 @@ jsonrpc-process-connection を実際に作り、要求層をスタブせずに�
     (should (memq 'my/breadcrumb-cc-setup (default-value hook)))
     (should-not (memq 'breadcrumb-local-mode (default-value hook)))))
 
+(ert-deftest my-test-cpp-config-which-func-deferred ()
+  "C/C++ のジャンプ先では関数名表示を保ち、Imenu の索引は必要時に作る。"
+  :tags '(:cpp-config)
+  (dolist (mode '(c-mode c++-mode c-ts-mode c++-ts-mode))
+    (when (or (memq mode '(c-mode c++-mode))
+              (my/treesit-cc-grammar-ready-p (if (eq mode 'c-ts-mode) 'c 'cpp)))
+      (with-temp-buffer
+        (insert "int fixture_function(void)\n{\n  return 1;\n}\n")
+        (funcall mode)
+        (should which-func-mode)
+        (should-not imenu--index-alist)
+        (let ((imenu-auto-rescan t))
+          (should (car (imenu--make-index-alist t))))))))
+
 (ert-deftest my-test-cpp-config-breadcrumb-size-boundary ()
   "C/C++ の自動表示だけに上限を適用し、nil なら制限を解除できる。"
   :tags '(:cpp-config)
