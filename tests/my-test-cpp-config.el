@@ -67,7 +67,7 @@ cons 形式は組み込み grep-default-command が型エラーになるため�
 NO-CLANGD が non-nil なら clangd 不在環境を模擬する。"
   (let (called)
     (cl-letf (((symbol-function 'executable-find)
-               (lambda (command)
+               (lambda (command &optional _remote)
                  (and (not no-clangd)
                       (string= command "clangd")
                       "/stub/clangd")))
@@ -104,6 +104,27 @@ NO-CLANGD が non-nil なら clangd 不在環境を模擬する。"
           (should-not (my-test-cpp-config--eglot-called-p with-cdb "sample.cpp" t))
           (should-not (my-test-cpp-config--eglot-called-p with-cdb nil)))
       (delete-directory root t))))
+
+(ert-deftest my-test-cpp-config-eglot-remote-clangd ()
+  "TRAMP の C/C++ では接続先に clangd があるときだけ起動する。"
+  :tags '(:cpp-config)
+  (require 'tramp)
+  (with-temp-buffer
+    (setq default-directory "/ssh:stub:/project/"
+          buffer-file-name (concat default-directory "sample.cpp"))
+    (dolist (installed '(t nil))
+      (let (called)
+        (cl-letf (((symbol-function 'my/eglot-cc-project-p) (lambda () t))
+                  ((symbol-function 'executable-find)
+                   (lambda (command &optional remote)
+                     (should (equal command "clangd"))
+                     ;; ローカルと接続先で導入状態を逆にする。
+                     (when (if (and remote (file-remote-p default-directory))
+                               installed (not installed))
+                       "/bin/clangd")))
+                  ((symbol-function 'eglot-ensure) (lambda () (setq called t))))
+          (my/eglot-cc-maybe-ensure)
+          (should (eq called installed)))))))
 
 ;;; tree-sitter 段階移行
 ;; 文法が無い環境では cc-mode へ自動フォールバックすることが
@@ -1308,8 +1329,10 @@ Global、xref、候補取得、補完入力の呼び出しをそれぞれ *-call
     (let* ((root "/ssh:stub:/project/")
            (default-directory (concat root "src/"))
            (buffer-file-name (concat default-directory "sample.c"))
+           (lookups 0)
            calls probes update)
-      (cl-letf (((symbol-function 'locate-dominating-file) (lambda (&rest _) root))
+      (cl-letf (((symbol-function 'locate-dominating-file)
+                 (lambda (&rest _) (cl-incf lookups) root))
                 ((symbol-function 'executable-find)
                  (lambda (program &optional remote)
                    (push (list program remote default-directory) probes)
@@ -1332,10 +1355,12 @@ Global、xref、候補取得、補完入力の呼び出しをそれぞれ *-call
                    (should (member "sample" candidates))
                    "sample")))
         (my/gtags--read "名前" "-d" "other" t)
+        (setq lookups 0)
         (should (equal (mapcar (lambda (xref)
                                 (xref-file-location-file (xref-item-location xref)))
                               (my/gtags--run "-d" "sample"))
                        '("/ssh:stub:/project/src/a:b.c" "/ssh:stub:/lib/ext.c")))
+        (should (= lookups 1))
         (update-gtags)
         (should (equal probes (make-list 2 (list "global" t default-directory))))
         (should (equal (reverse calls)
@@ -1481,6 +1506,20 @@ TRAMP へ接続させないため `file-remote-p' だけを差し替える。"
                      '(("-p") ("-c" "-d" "--" ""))))
       (should (eq (my/gtags--candidates "-d") first))
       (should (= (length calls) 2)))))
+
+(ert-deftest my-test-cpp-config-gtags-candidates-root ()
+  "DB 照会と候補列挙に同じルートを使い、親ディレクトリを探し直さない。"
+  :tags '(:cpp-config)
+  (my-test-cpp-config--with-gtags-cache
+    (let ((default-directory (expand-file-name "src/" root))
+          (lookups 0)
+          (locate (symbol-function 'my/gtags--project-root)))
+      (make-directory default-directory)
+      (cl-letf (((symbol-function 'my/gtags--project-root)
+                 (lambda () (cl-incf lookups) (funcall locate))))
+        (should (equal (my/gtags--candidates "-d") '("sample" "memory_pool_allocate")))
+        (should (equal (mapcar #'cadr calls) (list root root)))
+        (should (= lookups 1))))))
 
 (ert-deftest my-test-cpp-config-gtags-cache-invalidate ()
   "タグファイルの更新時刻・サイズ・削除・置き換え (inode) のいずれでも取り直す."

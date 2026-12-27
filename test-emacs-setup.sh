@@ -245,8 +245,8 @@ FIXTURE_INDEX="$TEST_DIR/tests/fixtures/emacs-index.html"
 assert_list_output() {
     local desc="$1" expected="$2" index_url="$3"
     local actual
-    actual="$(EMACS_SETUP_INDEX_URL="$index_url" "$SCRIPT" --list 2>/dev/null)"
-    if [ "$actual" = "$expected" ]; then
+    if actual="$(EMACS_SETUP_INDEX_URL="$index_url" "$SCRIPT" --list 2>/dev/null)" \
+        && [ "$actual" = "$expected" ]; then
         record_pass "$desc"
     else
         record_fail "$desc — expected [$expected] got [$actual]"
@@ -276,6 +276,27 @@ if [ "$LIST_EMPTY_RC" -ne 0 ] && echo "$LIST_EMPTY_ERR" | grep -q "抽出でき�
     record_pass "list fails loudly on empty index"
 else
     record_fail "list fails loudly on empty index (exit=$LIST_EMPTY_RC, err=$LIST_EMPTY_ERR)"
+fi
+
+# 最終段の uniq が成功しても、途中で失敗した処理の出力を一覧として返さない。
+LIST_PARTIAL="$(harness_mktemp)" || harness_fatal "一時ディレクトリを作成できません。"
+cat > "$LIST_PARTIAL/sort" <<'SORTSTUB'
+#!/bin/bash
+cat >/dev/null
+printf '30.2\n'
+touch "$LIST_MARKER"
+exit 9
+SORTSTUB
+chmod +x "$LIST_PARTIAL/sort" || harness_fatal "sort スタブを作成できません。"
+if PATH="$LIST_PARTIAL:$PATH" LIST_MARKER="$LIST_PARTIAL/ran" \
+    EMACS_SETUP_INDEX_URL="file://$FIXTURE_INDEX" "$SCRIPT" --list \
+    >"$LIST_PARTIAL/out" 2>"$LIST_PARTIAL/err"; then
+    record_fail "一覧の一部を出力した後の失敗を見逃した"
+elif [ -f "$LIST_PARTIAL/ran" ] && [ ! -s "$LIST_PARTIAL/out" ] \
+    && grep -q "抽出できませんでした" "$LIST_PARTIAL/err"; then
+    record_pass "一覧の抽出失敗時は部分結果を出力しない"
+else
+    record_fail "一覧の抽出失敗時に部分結果を出力したか、別の原因で停止した"
 fi
 
 # 既定の取得先が組み立てられることを検査する。fixture テストは URL を上書きするため、
@@ -456,6 +477,9 @@ setup_uninstall_fixture() {
     : > "$src/info/emacs.info"
     : > "$HOME/.local/bin/emacs"
     : > "$HOME/.local/bin/emacs-30.2"
+    : > "$HOME/.local/bin/emacs-29.4.1" || harness_fatal "版付きバイナリを作成できません。"
+    : > "$HOME/.local/bin/emacs-30.2.bak" || harness_fatal "バックアップを作成できません。"
+    : > "$HOME/.local/bin/emacs-31-wrapper" || harness_fatal "ラッパーを作成できません。"
     : > "$HOME/.local/bin/emacsclient"
     : > "$HOME/.local/bin/etags"
     : > "$HOME/.local/share/man/man1/emacsclient.1.gz"
@@ -470,9 +494,12 @@ assert_uninstall() {
     local problems=""
     [ "$actual" -eq "$expected_exit" ] || problems="exit=$actual(期待 $expected_exit)"
     [ -d "$HOME/.local/downloads/emacs" ] && problems="$problems src残存"
+    [ -f "$HOME/.local/bin/emacs-30.2.bak" ] || problems="$problems バックアップ消失"
+    [ -f "$HOME/.local/bin/emacs-31-wrapper" ] || problems="$problems ラッパー消失"
     if [ "$expect_binaries_gone" = yes ]; then
         [ -e "$HOME/.local/bin/emacsclient" ] && problems="$problems emacsclient残存"
         [ -e "$HOME/.local/bin/emacs-30.2" ] && problems="$problems versioned残存"
+        [ -e "$HOME/.local/bin/emacs-29.4.1" ] && problems="$problems emacs-29.4.1残存"
         [ -e "$HOME/.local/share/man/man1/emacsclient.1.gz" ] && problems="$problems man残存"
         [ -e "$HOME/.local/share/info/emacs.info" ] && problems="$problems info残存"
     fi
@@ -1518,6 +1545,11 @@ echo "=== インストール後の検証 ==="
 make_install_stubs() {
     local dir="$1"
     make_wget_stub "$dir"
+    cat > "$dir/nproc" <<'NPROCSTUB'
+#!/bin/bash
+printf '%s\n' "${FAKE_NPROC_OUTPUT-3}"
+exit "${FAKE_NPROC_STATUS:-0}"
+NPROCSTUB
     cat > "$dir/tar" <<'TARSTUB'
 #!/bin/bash
 mkdir -p emacs
@@ -1528,6 +1560,7 @@ exit 0
 TARSTUB
     cat > "$dir/make" <<'MAKESTUB'
 #!/bin/bash
+printf '%s\n' "$*" >> "$HOME/.local/make-args" || exit 93
 if [ "$1" = install ]; then
     mkdir -p "$HOME/.local/bin"
     cat > "$HOME/.local/bin/emacs" <<'INNER'
@@ -1553,9 +1586,29 @@ INNER
 fi
 exit 0
 MAKESTUB
-    chmod +x "$dir/tar" "$dir/make"
-    assert_stubs_executable "$dir" wget tar make
+    chmod +x "$dir/tar" "$dir/make" "$dir/nproc"
+    assert_stubs_executable "$dir" wget tar make nproc
 }
+
+# 並列数を取得できなければ、ダウンロードもビルドも開始しない。
+assert_install_nproc_failure() {
+    local output="$1" status="$2" dir
+    dir="$(harness_mktemp)" || harness_fatal "一時ディレクトリを作成できません。"
+    make_install_stubs "$dir"
+    if HOME="$dir" PATH="$dir:$PATH" FAKE_NPROC_OUTPUT="$output" FAKE_NPROC_STATUS="$status" \
+        "$SCRIPT" --install 30.2 >/dev/null 2>"$dir/error"; then
+        record_fail "nproc の異常を見逃した (出力=$output、終了値=$status)"
+    elif [ ! -e "$dir/calls.log" ] && [ ! -e "$dir/.local" ] && grep -q nproc "$dir/error"; then
+        record_pass "nproc の異常で取得前に停止 (出力=$output、終了値=$status)"
+    else
+        record_fail "nproc の異常で取得前に停止できない (出力=$output、終了値=$status)"
+    fi
+}
+
+assert_install_nproc_failure 3 9
+assert_install_nproc_failure "" 0
+assert_install_nproc_failure 0 0
+assert_install_nproc_failure abc 0
 
 assert_install_verify() {
     local desc="$1" mode="$2" expected_exit="$3" expect_msg="$4"
@@ -1567,6 +1620,7 @@ assert_install_verify() {
         "$SCRIPT" --install 30.2 2>&1 >/dev/null)"
     rc=$?
     [ "$rc" -eq "$expected_exit" ] || problems="$problems exit=$rc(期待 $expected_exit)"
+    grep -Fxq -- '-j3' "$HOME/.local/make-args" || problems="$problems 並列数不一致"
     if [ -n "$expect_msg" ]; then
         echo "$err" | grep -q "$expect_msg" || problems="$problems 文言なし"
         [ -d "$HOME/.local/downloads/emacs" ] || problems="$problems ソース未保持"
@@ -1628,6 +1682,46 @@ fi
 
 echo ""
 echo "=== Node.js (--setup-node / --uninstall-node) ==="
+
+# 検索の失敗時は、候補を一部返した場合も tar や fnm を起動しない。
+assert_node_search() {
+    local result="$1" dir rc
+    dir="$(harness_mktemp)" || harness_fatal "一時ディレクトリを作成できません。"
+    mkdir -p "$dir/.local/downloads/node" || harness_fatal "検索先を作成できません。"
+    make_stub_bin "$dir" fnm curl tar
+    printf '#!/bin/bash\necho x86_64\n' > "$dir/uname"
+    cat > "$dir/find" <<'FINDSTUB'
+#!/bin/bash
+: > "$HOME/searched"
+case "$SEARCH_RESULT" in
+    empty) exit 0 ;;
+    partial) echo "$HOME/.local/downloads/node/node-v22.0.0-linux-x64.tar.xz" ;;
+esac
+exit 9
+FINDSTUB
+    chmod +x "$dir/uname" "$dir/find" || harness_fatal "検索スタブを作成できません。"
+    HOME="$dir" PATH="$dir:$PATH" SEARCH_RESULT="$result" "$SCRIPT" --setup-node \
+        >"$dir/out" 2>"$dir/err"
+    rc=$?
+    if [ ! -f "$dir/searched" ]; then
+        record_fail "オフライン検索に到達しなかった ($result)"
+    elif [ "$result" = empty ]; then
+        # fnm スタブは空の環境を返す。切り替えが行われたことを呼び出しで判定する。
+        if grep -q '^fnm env ' "$dir/calls.log"; then
+            record_pass "オフライン検索に成功し候補がなければ fnm へ切り替える"
+        else
+            record_fail "オフライン検索に成功しても fnm に切り替わらない"
+        fi
+    elif [ "$rc" -ne 0 ] && [ ! -e "$dir/calls.log" ] && grep -q '検索' "$dir/err"; then
+        record_pass "オフライン検索失敗時は導入を開始しない ($result)"
+    else
+        record_fail "オフライン検索の失敗を見逃した ($result)"
+    fi
+}
+
+assert_node_search error
+assert_node_search partial
+assert_node_search empty
 
 # オフライン導入を実 tarball で通しで検査する。
 # エントリ数を多くするのは意図的である。実装が tarball のトップレベル名を

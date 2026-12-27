@@ -44,9 +44,13 @@ EMACS_SETUP_INDEX_URL="${EMACS_SETUP_INDEX_URL:-$EMACS_SETUP_MIRROR_URL/}"
 
 
 ##### バリデーション #####
+is_emacs_version() {
+    [[ "$1" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+}
+
 validate_version() {
     local ver="$1"
-    if [[ ! "$ver" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+    if ! is_emacs_version "$ver"; then
         echo "Error: Invalid version format '$ver'. Expected format: NN.N or NN.N.N (e.g., 30.1, 29.4.1)" >&2
         exit 1
     fi
@@ -170,37 +174,27 @@ validate_gui_toolkit() {
     esac
 }
 
-##### Node.js アーキテクチャ検出 #####
-# 成功時はアーキテクチャ名を stdout に出力し 0 を返す。
-# 非対応アーキテクチャの場合は stderr にメッセージを出し 1 を返す。
-detect_node_arch() {
-    local machine
-    machine="$(uname -m)"
+##### Node.js オフラインアーカイブの検索 #####
+# 候補なしは空出力で成功とし、検索自体の失敗だけを非ゼロで返す。
+find_node_tarball() {
+    local machine arch
+    if [ ! -e "$NODE_DL_DIR" ] && [ ! -L "$NODE_DL_DIR" ]; then
+        return 0
+    fi
+    [ -d "$NODE_DL_DIR" ] || return 1
+    machine="$(uname -m)" || return 1
     case "$machine" in
-        x86_64)  echo "x64" ;;
-        aarch64) echo "arm64" ;;
-        armv7l)  echo "armv7l" ;;
+        x86_64)  arch=x64 ;;
+        aarch64) arch=arm64 ;;
+        armv7l)  arch=armv7l ;;
         *)
             echo "Warning: Unsupported architecture for offline install: $machine" >&2
-            return 1
+            return 0
             ;;
     esac
-}
-
-##### Node.js オフラインインストールが可能か判定 #####
-# tarball が存在すれば 0 を返し、パスを stdout に出力する。
-# 存在しなければ 1 を返す。
-find_node_tarball() {
-    local arch tarball
-    arch="$(detect_node_arch)" || return 1
-
-    tarball="$(find "$NODE_DL_DIR" -maxdepth 1 -name "node-v*-linux-${arch}.tar.xz" 2>/dev/null \
-        | sort -V | tail -n 1)"
-
-    if [ -z "$tarball" ]; then
-        return 1
-    fi
-    echo "$tarball"
+    # pipefail で途中の失敗も呼び出し元へ返す。
+    find -H "$NODE_DL_DIR" -maxdepth 1 -name "node-v*-linux-${arch}.tar.xz" \
+        | sort -V | tail -n 1
 }
 
 ##### Node.js オフラインインストール #####
@@ -426,9 +420,11 @@ setup_node_fnm() {
 ##### Node.js セットアップ（オフライン優先、fnm フォールバック） #####
 setup_node() {
     local tarball
-    # tarball 検索のみ if で判定（set -e が無効になっても安全）
-    if tarball="$(find_node_tarball)"; then
-        # 本体は直接呼び出し（set -e が有効な文脈で実行）
+    if ! tarball="$(find_node_tarball)"; then
+        echo "Error: Node.js のオフラインアーカイブを検索できません。" >&2
+        exit 1
+    fi
+    if [ -n "$tarball" ]; then
         setup_node_offline "$tarball"
         return
     fi
@@ -963,11 +959,9 @@ treesit_prereqs_ready_p() {
 #     validate_version も英字付きを弾くため、一覧から除外するのが整合する。
 parse_emacs_version_list() {
     local versions
-    # grep が 0 件マッチで 1 を返すと pipefail によりパイプライン全体が失敗する。
-    # 裸の代入は errexit の免除対象ではないため、|| true を付けないと
-    # 下の空チェックへ到達せずスクリプトが無言で終了する。
+    # 途中で失敗した場合は、既に得られた版も一覧として出力しない。
     versions=$(grep -oP 'emacs-\K[0-9]+\.[0-9]+(?:\.[0-9]+)?(?=\.tar\.gz)' \
-        | sort -V | uniq) || true
+        | sort -V | uniq) || return 1
     if [ -z "$versions" ]; then
         return 1
     fi
@@ -1038,6 +1032,13 @@ install_emacs() {
     validate_gui_toolkit "$GUI"
     [ -d "$EMACS_SRC_DIR" ] && { echo "Emacs is already installed. Run 'uninstall' first." >&2; exit 1; }
 
+    # 空の並列数で make -j を実行すると、同時ジョブ数が無制限になる。
+    local jobs
+    if ! jobs="$(nproc)" || [[ ! "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+        echo "Error: nproc から有効なビルド並列数を取得できません。" >&2
+        exit 1
+    fi
+
     echo "Installing Emacs $VERSION ..."
 
     # ソースコード取得
@@ -1081,7 +1082,7 @@ install_emacs() {
             ;;
     esac
     ./configure "${CONFIG_OPTS[@]}"
-    make -j"$(nproc)"
+    make -j"$jobs"
     make install
 
     verify_installed_emacs "$VERSION"
@@ -1133,8 +1134,12 @@ uninstall_fallback_cleanup() {
         rm -f "$prefix/bin/$name"
         rm -f "$prefix/share/man/man1/$name.1" "$prefix/share/man/man1/$name.1.gz"
     done
-    # emacs-30.2 のようなバージョン付きバイナリ
-    rm -f "$prefix"/bin/emacs-[0-9]*
+    # バックアップや個人用ラッパーを残し、導入可能な版名に一致するものだけ消す。
+    for name in "$prefix"/bin/emacs-[0-9]*; do
+        if is_emacs_version "${name##*/emacs-}" && { [ -f "$name" ] || [ -L "$name" ]; }; then
+            rm -f "$name"
+        fi
+    done
 
     # info は他のソフトウェアの成果物と同居しうるため、
     # ソースツリーが持つファイル名だけを対象にする。

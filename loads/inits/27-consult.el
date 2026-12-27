@@ -8,6 +8,9 @@
 (declare-function migemo-get-pattern "migemo")
 (declare-function consult--async-p "consult" (fun))
 
+(defvar-local my/corfu-saved-styles nil
+  "Corfu 有効化前の (バッファ固有の設定か . 補完スタイル)。")
+
 ;;; Consult - 多機能ミニバッファ補完
 (use-package consult
   :straight t
@@ -70,9 +73,14 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
   ;; consult-ripgrep は .gitignore を尊重する。ignore されたファイルも
   ;; 検索したいときは C-c g の生 grep を使う
   (defun my/consult-ripgrep-or-grep (&optional dir initial)
-    "rg があれば consult-ripgrep、なければ consult-grep."
+    "検索先で rg が使えれば consult-ripgrep、なければ consult-grep を使う。"
     (interactive "P")
-    (if (executable-find "rg")
+    ;; DIR がディレクトリ名のときだけ、実行環境の判定にもその場所を使う。
+    ;; prefix 引数やファイル一覧は Consult へそのまま渡す。
+    (if (let ((default-directory (if (stringp dir)
+                                     (file-name-as-directory (expand-file-name dir))
+                                   default-directory)))
+          (executable-find "rg" t))
         (consult-ripgrep dir initial)
       (consult-grep dir initial))))
 
@@ -101,15 +109,18 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
   (completion-category-defaults nil)
   (completion-category-overrides '((file (styles partial-completion))))
   :config
-  ;; migemo を利用したローマ字検索
-  (with-eval-after-load 'migemo
-    (defun orderless-migemo (component)
-      (when (>= (length component) 2)
-        (let ((pattern (downcase (migemo-get-pattern component))))
-          (condition-case nil
-              (progn (string-match-p pattern "") pattern)
-            (invalid-regexp nil)))))
-    (add-to-list 'orderless-matching-styles 'orderless-migemo))
+  ;; 32-navigation.el で辞書を確認してから検索方法に追加する。
+  (defun orderless-migemo (component)
+    "COMPONENT をローマ字検索用の正規表現に変換する。失敗時は他の検索方法に任せる。"
+    (when (>= (length component) 2)
+      (let ((response (condition-case nil (migemo-get-pattern component)
+                        (error nil))))
+        ;; 空の正規表現は全候補に一致して絞り込みを無効にする。
+        (when (and (stringp response) (not (string-empty-p response)))
+          (let ((pattern (downcase response)))
+            (condition-case nil
+                (progn (string-match-p pattern "") pattern)
+              (invalid-regexp nil)))))))
 
   ;; Corfu は orderless-flex で絞り込む。4 文字未満の単一語は前方一致を使う。
   (with-eval-after-load 'corfu
@@ -122,8 +133,20 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
       (orderless-matching-styles '(orderless-flex)))
 
     (defun my/setup-corfu-for-orderless ()
-      ;; 補完スタイルだけを設定する。自動補完の待ち時間・文字数は 28-corfu.el で設定する。
-      (setq-local completion-styles '(orderless-fast basic)))
+      "Corfu の有効時だけ補完スタイルを切り替える。"
+      (let ((styles '(orderless-fast basic)))
+        (if (bound-and-true-p corfu-mode)
+            (unless my/corfu-saved-styles
+              (setq my/corfu-saved-styles
+                    (cons (local-variable-p 'completion-styles) completion-styles))
+              (setq-local completion-styles styles))
+          (when my/corfu-saved-styles
+            ;; 利用中に別の設定へ変更されていたら、その値を優先する。
+            (when (equal completion-styles styles)
+              (if (car my/corfu-saved-styles)
+                  (setq-local completion-styles (cdr my/corfu-saved-styles))
+                (kill-local-variable 'completion-styles)))
+            (setq my/corfu-saved-styles nil)))))
 
     (add-hook 'corfu-mode-hook #'my/setup-corfu-for-orderless)))
 

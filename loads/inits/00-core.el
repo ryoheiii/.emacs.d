@@ -67,10 +67,10 @@ idle 自動保存では光らせない。"
 
 (defun my/delete-trailing-whitespace-except-markdown ()
   "明示保存時に行末の空白を削除する。
-無変換で開いたファイルのバイト列と Markdown のハードブレイクは保持する。"
+無変換で開いたファイルのバイト列、Markdown の改行、パッチの空白は保持する。"
   (unless (or my/auto-save-visited-in-progress
               find-file-literally
-              (derived-mode-p 'markdown-mode))
+              (derived-mode-p 'markdown-mode 'diff-mode))
     (delete-trailing-whitespace)))
 (add-hook 'before-save-hook #'my/delete-trailing-whitespace-except-markdown)
 

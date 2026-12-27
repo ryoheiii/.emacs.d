@@ -26,6 +26,52 @@
     (should (equal completion-styles '(orderless-fast basic)))
     (should (memq 'corfu-auto--post-command post-command-hook))))
 
+(ert-deftest my-test-deferred-corfu-restores-completion-styles ()
+  "Corfu を切ったら有効化前の補完設定に戻し、利用中の明示変更も残す。"
+  :tags '(:deferred)
+  (require 'corfu)
+  (dolist (local '(nil t))
+    (with-temp-buffer
+      (if local (setq-local completion-styles '(basic))
+        (kill-local-variable 'completion-styles))
+      (let ((before completion-styles))
+        (corfu-mode 1)
+        (corfu-mode 1)
+        (should (equal completion-styles '(orderless-fast basic)))
+        (corfu-mode -1)
+        (should (eq (local-variable-p 'completion-styles) local))
+        (should (equal completion-styles before))
+        (corfu-mode 1)
+        (setq-local completion-styles '(substring))
+        (corfu-mode -1)
+        (should (equal completion-styles '(substring)))))))
+
+(ert-deftest my-test-deferred-migemo-missing-dictionary ()
+  "遅延ロード直前に指定した辞書が無ければ、通常の補完を残す。"
+  :tags '(:deferred)
+  (skip-unless (executable-find "cmigemo"))
+  (require 'orderless)
+  (should-not (featurep 'migemo))
+  (cl-progv '(migemo-dictionary) (list (my-set-temp "missing-migemo-dict"))
+    (require 'migemo)
+    (should-not (memq 'orderless-migemo orderless-matching-styles))
+    (should (equal (car (completion-all-completions "amp" '("example" "other") nil 3))
+                   "example"))))
+
+(ert-deftest my-test-deferred-orderless-migemo-fallback ()
+  "辞書応答が空、不正な正規表現、プロセスエラーでも通常の絞り込みを妨げない。"
+  :tags '(:deferred)
+  (require 'orderless)
+  (let ((calls 0))
+    (dolist (answer '(nil "" "[" file-error "Abc"))
+      (cl-letf (((symbol-function 'migemo-get-pattern)
+                 (lambda (_)
+                   (cl-incf calls)
+                   (if (eq answer 'file-error) (signal 'file-error nil) answer))))
+        (should-not (orderless-migemo "a"))
+        (should (equal (orderless-migemo "abc") (and (equal answer "Abc") "abc")))))
+    (should (= calls 5))))
+
 (ert-deftest my-test-deferred-copilot-idle-delay ()
   "Copilot は入力停止から 0.2 秒待って補完する。"
   :tags '(:deferred)

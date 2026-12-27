@@ -95,18 +95,17 @@
          ,@body))))
 
 (defun my/gtags--call (&rest args)
-  "GNU Global を ARGS で直接実行し、出力を返す.
+  "呼び出し元が選んだ `default-directory' で GNU Global を ARGS で実行する。
 終了コード 0 と 1（一致なし）以外はエラーとして通知する。"
-  (let ((default-directory (my/gtags--project-root)))
-    (my/gtags--with-output-buffer
-      (let ((status (condition-case err
-                        ;; リモートでは接続先の GTAGS を検索し、ローカルでは通常どおり実行する。
-                        (apply #'process-file "global" nil t nil args)
-                      (file-missing (user-error "%s" (error-message-string err))))))
-        (unless (and (integerp status) (memq status '(0 1)))
-          (user-error "global エラー (exit %s): %s"
-                      status (string-trim (buffer-string)))))
-      (buffer-string))))
+  (my/gtags--with-output-buffer
+    (let ((status (condition-case err
+                      ;; リモートでは接続先の GTAGS を検索し、ローカルでは通常どおり実行する。
+                      (apply #'process-file "global" nil t nil args)
+                    (file-missing (user-error "%s" (error-message-string err))))))
+      (unless (and (integerp status) (memq status '(0 1)))
+        (user-error "global エラー (exit %s): %s"
+                    status (string-trim (buffer-string)))))
+    (buffer-string)))
 
 (defun my/gtags--result-path (path root)
   "Global が出力した PATH を ROOT 基準の絶対パスに戻す。"
@@ -129,7 +128,9 @@
 (defun my/gtags--run (flag input)
   "GNU Global の FLAG と INPUT から xref アイテムのリストを返す."
   (let* ((root (my/gtags--project-root))
-         (output (my/gtags--call "--result=grep" "--encode-path=:%" flag "--" input))
+         ;; 相対パスを復元する基準と同じ場所で実行し、親を二度探さない。
+         (output (let ((default-directory root))
+                   (my/gtags--call "--result=grep" "--encode-path=:%" flag "--" input)))
          ;; 同じファイルの参照が多数ある場合も、パス変換は検索中に一度だけ行う。
          (paths (make-hash-table :test #'equal))
          (xrefs '()))
@@ -343,20 +344,20 @@ Emacs の補完スタイルに任せる。結果は種別と DB ごとに保持�
 一覧から捨て、次に使うときに取り直す。
 失敗 (`user-error') と、列挙中にタグファイルが変わった結果は保持しない。"
   (my/gtags--cache-trim)
-  (if (not (my/gtags--cacheable-p))
-      (my/gtags--list-candidates flag)
-    (let* ((root (my/gtags--project-root))
-           (env (my/gtags--env))
-           (known (my/gtags--known-db-dir root env))
-           ;; 記憶した DB で一致すれば `global' を起動しない。
-           (entry (and known (my/gtags--cache-lookup flag known env)))
-           ;; 未登録・不一致なら DB を求め直す。別のディレクトリから同じ DB を
-           ;; 引いた場合は、ここで既存のエントリに一致する。
-           (dbdir (unless entry (my/gtags--resolve-db-dir root env))))
-      (cond (entry (cddr entry))
-            ((not dbdir) (my/gtags--list-candidates flag))
-            ((setq entry (my/gtags--cache-lookup flag dbdir env)) (cddr entry))
-            (t (my/gtags--fetch-candidates flag dbdir env))))))
+  (let ((default-directory (my/gtags--project-root)))
+    (if (not (my/gtags--cacheable-p))
+        (my/gtags--list-candidates flag)
+      (let* ((env (my/gtags--env))
+             (known (my/gtags--known-db-dir default-directory env))
+             ;; 記憶した DB で一致すれば `global' を起動しない。
+             (entry (and known (my/gtags--cache-lookup flag known env)))
+             ;; 未登録・不一致なら DB を求め直す。別のディレクトリから同じ DB を
+             ;; 引いた場合は、ここで既存のエントリに一致する。
+             (dbdir (unless entry (my/gtags--resolve-db-dir default-directory env))))
+        (cond (entry (cddr entry))
+              ((not dbdir) (my/gtags--list-candidates flag))
+              ((setq entry (my/gtags--cache-lookup flag dbdir env)) (cddr entry))
+              (t (my/gtags--fetch-candidates flag dbdir env)))))))
 
 ;;; ggtags 補完の差し替え
 ;; ggtags の補完表は直前の prefix 1 件しか覚えず、補完スタイルが空 prefix で
