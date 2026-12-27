@@ -306,22 +306,40 @@ class AuditShellTests(unittest.TestCase):
             self.assertEqual((self.repo / 'var/packages' / part / 'sentinel').read_text(), part)
         self.assertFalse((self.repo / 'var/cache/eln-cache').exists())
 
-    def package_build_fixture(self, error_log=''):
-        """実 Emacs で起動判定を評価し、依存のビルドは fixture 内へ隔離する。"""
+    def early_init_fixture(self):
+        """隔離した実 Emacs で early-init.el を読み、外部からの取得を禁止する。"""
         emacs = shutil.which('emacs')
         if emacs is None:
             self.skipTest('起動判定の検査には Emacs が必要です。')
         self.env['AUDIT_REAL_EMACS'] = emacs
         self.stub('emacs', 'exec "$AUDIT_REAL_EMACS" -Q '
-                  '--eval "(setq native-comp-jit-compilation nil)" "$@"\n')
-        tree = self.package_tree()
-        bootstrap = tree / 'repos/straight.el/bootstrap.el'
-        bootstrap.parent.mkdir()
-        bootstrap.write_text(";;; -*- lexical-binding: t; -*-\n(provide 'straight)\n")
+                  '--eval "(setq native-comp-jit-compilation nil)" '
+                  '--eval "(defun url-retrieve-synchronously (&rest _) (kill-emacs 97))" "$@"\n')
         shutil.copyfile(ROOT / 'early-init.el', self.repo / 'early-init.el')
         site = self.repo / 'loads/site-elisp'
         site.mkdir(parents=True)
         shutil.copyfile(ROOT / 'loads/site-elisp/my-runtime.el', site / 'my-runtime.el')
+        return site
+
+    def test_treesit_setup_without_straight(self):
+        """straight の導入前も、保存先の初期化を済ませて文法導入へ進む。"""
+        site = self.early_init_fixture()
+        (site / 'my-treesit.el').write_text(
+            ';;; -*- lexical-binding: t; -*-\n'
+            '(defun my/treesit-install-c-grammars ()\n'
+            '  (with-temp-file (my-set-package "grammar-ran") (insert "done")))\n')
+        result = self.setup_cmd('--setup-treesit')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.repo / 'var/packages/grammar-ran').read_text(), 'done')
+        self.assertFalse((self.repo / 'loads/straight').exists())
+
+    def package_build_fixture(self, error_log=''):
+        """実 Emacs で起動判定を評価し、依存のビルドは fixture 内へ隔離する。"""
+        self.early_init_fixture()
+        tree = self.package_tree()
+        bootstrap = tree / 'repos/straight.el/bootstrap.el'
+        bootstrap.parent.mkdir()
+        bootstrap.write_text(";;; -*- lexical-binding: t; -*-\n(provide 'straight)\n")
         # init-loader の捕捉後の状態を再現する。診断本文は外へ出してはいけない。
         self.env['AUDIT_INIT_ERROR_LOG'] = error_log or ''
         init = '' if error_log is None else (

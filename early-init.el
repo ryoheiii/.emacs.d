@@ -213,19 +213,19 @@
 ;; bootstrap.el が本変数を見て straight-live-modifications-mode を切り替えるので、
 ;; 必ず bootstrap のロードより前に設定する。
 (setq straight-check-for-modifications '(check-on-save find-when-checking only-once))
-;; 'straight.el' のインストール
+;; 文法だけを導入するバッチ処理は straight.el の取得・起動を必要としない。
 (defvar bootstrap-version)
-(let ((bootstrap-file
-       (my-set-straight "repos/straight.el/bootstrap.el"))
-      (bootstrap-version 7))
-  (unless (file-exists-p bootstrap-file)
-    (with-current-buffer
-        (url-retrieve-synchronously
-         "https://raw.githubusercontent.com/radian-software/straight.el/develop/install.el"
-         'silent 'inhibit-cookies)
-      (goto-char (point-max))
-      (eval-print-last-sexp)))
-  (load bootstrap-file nil 'nomessage))
+(unless (and noninteractive (bound-and-true-p my/treesit-setup-only))
+  (let ((bootstrap-file (my-set-straight "repos/straight.el/bootstrap.el"))
+        (bootstrap-version 7))
+    (unless (file-exists-p bootstrap-file)
+      (with-current-buffer
+          (url-retrieve-synchronously
+           "https://raw.githubusercontent.com/radian-software/straight.el/develop/install.el"
+           'silent 'inhibit-cookies)
+        (goto-char (point-max))
+        (eval-print-last-sexp)))
+    (load bootstrap-file nil 'nomessage)))
 
 (provide 'early-init)
 ;;; early-init.el ends here

@@ -918,6 +918,7 @@ setup_treesit() {
 
     echo "Installing tree-sitter grammars (C/C++) ..."
     if ! EMACS_SETUP_USER_DIR="$EMACS_DIR" emacs --batch \
+        --eval '(setq my/treesit-setup-only t)' \
         --eval '(setq user-emacs-directory (file-name-as-directory (getenv "EMACS_SETUP_USER_DIR")))' \
         -l "$EMACS_DIR/early-init.el" \
         -l "$TREESIT_LIB" \
