@@ -91,8 +91,14 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
   :config
   (defun my/consult-yasnippet-preview (read-template &rest args)
     "候補選択中の挿入・削除で本文が元に戻った場合だけ変更印を戻す。"
-    (let ((buf (current-buffer))
-          (before (unless (buffer-modified-p) (buffer-hash))))
+    (let* ((buf (current-buffer))
+           (before (unless (buffer-modified-p) (buffer-hash)))
+           ;; フォーカス喪失時も、プレビュー中のバッファだけ自動保存から除く。
+           (predicate auto-save-visited-predicate)
+           (auto-save-visited-predicate
+            (lambda ()
+              (and (not (eq (current-buffer) buf))
+                   (or (not (functionp predicate)) (funcall predicate))))))
       (unwind-protect
           (apply read-template args)
         (when (and before (buffer-live-p buf))
