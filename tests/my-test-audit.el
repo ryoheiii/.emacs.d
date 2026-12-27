@@ -297,6 +297,40 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
                         (if (equal file "./main.cpp") file "./dir:12:/main%.cpp")
                         (my/gtags--project-root))))))))
 
+(ert-deftest my-test-audit-global-relative-paths ()
+  "Global の相対パス先頭の ~ を保ち、不正な行を次のファイル名へ混ぜない。"
+  :tags '(:audit)
+  (cl-letf (((symbol-function 'my/gtags--call)
+             (lambda (&rest _)
+               (concat "~/demo%3a1%25.c:1:int first;\n"
+                       "invalid\n\n"
+                       "src/main.c:2:int second;\n"))))
+    (let ((items (my/gtags--run "-d" "symbol"))
+          (root (my/gtags--project-root)))
+      (should (equal (mapcar (lambda (item)
+                               (xref-file-location-file (xref-item-location item)))
+                             items)
+                     (list (expand-file-name "./~/demo:1%.c" root)
+                           (expand-file-name "src/main.c" root))))
+      (should (equal (mapcar #'xref-item-summary items) '("int first;" "int second;"))))))
+
+(ert-deftest my-test-audit-global-result-path-reuse ()
+  "同一ファイルのパス変換は検索ごとに一度だけ行い、参照の行番号を保つ。"
+  :tags '(:audit)
+  (let ((convert (symbol-function 'my/gtags--result-path))
+        (calls 0))
+    (cl-letf (((symbol-function 'my/gtags--call)
+               (lambda (&rest _) "a%253a.c:9:x\nb.c:2:y\na%253a.c:15:z\n"))
+              ((symbol-function 'my/gtags--result-path)
+               (lambda (path root)
+                 (cl-incf calls)
+                 (funcall convert path root))))
+      (dotimes (_ 2)
+        (let ((locations (mapcar #'xref-item-location (my/gtags--run "-r" "symbol"))))
+          (should (equal (mapcar #'xref-file-location-line locations) '(9 2 15)))
+          (should (string-suffix-p "/a%3a.c" (xref-file-location-file (car locations))))))
+      (should (= calls 4)))))
+
 (ert-deftest my-test-audit-global-process-failure ()
   :tags '(:audit)
   (dolist (status '(2 "killed"))
