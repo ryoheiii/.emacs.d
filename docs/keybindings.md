@@ -166,7 +166,7 @@ Copilot の Org 保存形式など、保存データの意味を持つ語や形�
 | キー | コマンド | 説明 |
 |---|---|---|
 | `M-p` | `my/other-window-or-split` | 他ウィンドウへ移動。1 枚なら分割（幅 270 桁以上なら 3 分割） |
-| `C-c C-r` | `my/window-resizer` | ウィンドウサイズ調整（`f` / `b` / `n` / `p`、他のキーで終了） |
+| `C-c C-r` | `my/window-resizer` | 分割境界を右 `f`・左 `b`・下 `n`・上 `p` へ移動。他のキーで終了 |
 | `S-<left>` / `S-<right>` / `S-<up>` / `S-<down>` | `windmove-left` / `windmove-right` / `windmove-up` / `windmove-down` | 矢印方向のウィンドウへ移動 |
 | `<f8>` | `my/neotree-project-toggle` | ファイルツリーをプロジェクトルートで開閉 |
 | `C-c i` | `imenu-list-smart-toggle` | 現在のバッファの関数・クラスなどの一覧を別ウィンドウで開閉する |
@@ -181,6 +181,8 @@ Copilot の Org 保存形式など、保存データの意味を持つ語や形�
 | キー | コマンド | 説明 |
 |---|---|---|
 | `C-s` | `consult-line` | 現在のバッファの本文から、一致する行を探す（未保存の編集も対象） |
+| `C-r` | `isearch-backward` | 後方へ逐次検索。選択範囲があれば検索語にする |
+| `C-M-s` / `C-M-r` | `isearch-forward-regexp` / `isearch-backward-regexp` | 前方／後方へ正規表現検索。選択した文字列は記号も含めて文字どおりに検索する |
 | `M-s l` | `my/consult-line-multi` | 同じプロジェクトで開いているバッファの本文をまとめて検索（1 文字から開始。`C-u` でプロジェクト外を含む全バッファ） |
 | `C-.` | `consult-goto-line` | 指定行へ移動 |
 | `C-x g` | `my/consult-ripgrep-or-grep` | プロジェクト内の保存済みファイルの本文を検索。開いていないファイルも対象（`rg` があれば `.gitignore` を尊重。無ければ `grep`） |
@@ -264,6 +266,7 @@ eglot（clangd）が接続しているバッファでは、コードの解析結
 | `C-c C-v t` | `markdown-toc-generate-toc` | 目次を生成 |
 | `C-c TAB` | `my-markdown-insert-tab` | 4 スペースを挿入。`C-c C-i` と同じキーのため、Markdown では `hippie-expand` より優先される |
 
+mdh と Pandoc のどちらでも、出力先の HTML に未保存の編集がある場合や、出力先が元の Markdown と同じファイルを指す場合は変換を中止する。
 mdh は未保存の変更を保存してから、Markdown と同じ場所へ同名の `.html` を出力する。
 ファイル未指定のバッファは先に保存する。TRAMP のファイルは従来の変換を使用する。
 mdh が失敗するか出力が空の場合は既存の HTML を保持し、 `*mdh*` にログを表示する。必要なら `C-u C-c C-c e` で再実行する。

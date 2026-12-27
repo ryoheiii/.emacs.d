@@ -107,28 +107,38 @@
                       status (string-trim (buffer-string)))))
       (buffer-string))))
 
+(defun my/gtags--result-path (path root)
+  "Global が出力した PATH を ROOT 基準の絶対パスに戻す。"
+  ;; 「~/」や「~user/」もプロジェクト内の相対パスとして出力される。
+  (when (string-prefix-p "~" path)
+    (setq path (concat "./" path)))
+  (when (string-search "%" path)
+    ;; %253a のようなファイル名を二重に復号しない。
+    (setq path (replace-regexp-in-string
+                "%[[:xdigit:]][[:xdigit:]]"
+                (lambda (encoded)
+                  (pcase (downcase encoded)
+                    ("%3a" ":") ("%25" "%") (_ encoded)))
+                path t t)))
+  (expand-file-name path root))
+
 (defun my/gtags--run (flag input)
   "GNU Global の FLAG と INPUT から xref アイテムのリストを返す."
   (let* ((root (my/gtags--project-root))
          (output (my/gtags--call "--result=grep" "--encode-path=:%" flag "--" input))
+         ;; 同じファイルの参照が多数ある場合も、パス変換は検索中に一度だけ行う。
+         (paths (make-hash-table :test #'equal))
          (xrefs '()))
     (with-temp-buffer
       (insert output)
       (goto-char (point-min))
-      (while (not (eobp))
-        (when (looking-at "^\\([^:]+\\):\\([0-9]+\\):\\(.*\\)$")
-          (let ((file (expand-file-name
-                       (replace-regexp-in-string
-                        "%[[:xdigit:]][[:xdigit:]]"
-                        (lambda (encoded)
-                          (pcase (downcase encoded)
-                            ("%3a" ":") ("%25" "%") (_ encoded)))
-                        (match-string 1) t t)
-                       root))
-                (lnum (string-to-number (match-string 2)))
-                (text (string-trim (match-string 3))))
-            (push (xref-make text (xref-make-file-location file lnum 0)) xrefs)))
-        (forward-line 1)))
+      (while (re-search-forward "^\\([^:\n]+\\):\\([0-9]+\\):\\(.*\\)$" nil t)
+        (let* ((path (match-string 1))
+               (lnum (string-to-number (match-string 2)))
+               (text (string-trim (match-string 3)))
+               (file (or (gethash path paths)
+                         (puthash path (my/gtags--result-path path root) paths))))
+          (push (xref-make text (xref-make-file-location file lnum 0)) xrefs))))
     (nreverse xrefs)))
 
 (defun my/gtags--read (label flag default lsp-p)

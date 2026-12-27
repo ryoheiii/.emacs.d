@@ -92,8 +92,9 @@
   "キー入力で現在のウィンドウの大きさを調整する。
 [f] → 増加, [b] ← 減少, [n] ↓ 増加, [p] ↑ 減少, 他のキーで終了。"
   (interactive)
-  (let ((dx (if (= (nth 0 (window-edges)) 0) 1 -1))
-        (dy (if (= (nth 1 (window-edges)) 0) 1 -1))
+  ;; タブバーやメニューバーの有無にかかわらず、分割領域の端で判定する。
+  (let ((dx (if (window-at-side-p nil 'left) 1 -1))
+        (dy (if (window-at-side-p nil 'top) 1 -1))
         c)
     (catch 'end-flag
       (while t
@@ -107,8 +108,8 @@
          ((eq c ?f) (ignore-errors (enlarge-window-horizontally dx)))
          ((eq c ?b) (ignore-errors (shrink-window-horizontally dx)))
          ;; 高さ変更
-         ((eq c ?n) (ignore-errors (shrink-window dy)))
-         ((eq c ?p) (ignore-errors (enlarge-window dy)))
+         ((eq c ?n) (ignore-errors (enlarge-window dy)))
+         ((eq c ?p) (ignore-errors (shrink-window dy)))
          ;; それ以外のキーなら終了
          (t
           (message "サイズ調整を終了しました")

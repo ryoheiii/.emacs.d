@@ -73,6 +73,51 @@
       (should-not (buffer-narrowed-p))
       (should (= (count-lines (point-min) (point-max)) 3)))))
 
+(ert-deftest my-test-editing-live-isearch-selection ()
+  "選択した文字列で前後を検索し、過去の正規表現や類似語に移動しない。"
+  :tags '(:tty-live)
+  (my-test-editing-live--fixture
+    (insert "A.b old Axb A.b Axb old A.b")
+    (dolist (entry '(("C-M-s" . forward) ("C-M-r" . backward)
+                     ("C-r" . backward) ("M-s M-." . thing)))
+      (let ((search-ring '("other")) (regexp-search-ring '("old")))
+        (goto-char (point-min))
+        (search-forward "Axb ")
+        (push-mark (point) t t)
+        (forward-char 3)
+        (when (eq (cdr entry) 'backward)
+          (exchange-point-and-mark))
+        (execute-kbd-macro (kbd (concat (car entry) " RET")))
+        (ert-info ((car entry))
+          (should (= (point) (pcase (cdr entry)
+                               ('forward (point-max))
+                               ('backward (point-min))
+                               ('thing 16))))
+          (when (string-prefix-p "C-M-" (car entry))
+            (should (equal search-ring '("other")))
+            (should (equal (car regexp-search-ring) (regexp-quote "A.b")))))))))
+
+(ert-deftest my-test-editing-live-window-resizer-directions ()
+  "上下どちらの窓からも n で境界を下へ、p で上へ動かす。"
+  :tags '(:tty-live)
+  (my-test-editing-live--fixture
+    (let ((resize-mini-windows nil)
+          (original tab-bar-mode))
+      (unwind-protect
+          (dolist (tabs '(1 -1))
+            (tab-bar-mode tabs)
+            (delete-other-windows)
+            (let ((upper (selected-window))
+                  (lower (split-window-below)))
+              (dolist (window (list upper lower))
+                (select-window window)
+                (let ((height (window-total-height upper)))
+                  (execute-kbd-macro (kbd "C-c C-r n q"))
+                  (should (= (window-total-height upper) (1+ height)))
+                  (execute-kbd-macro (kbd "C-c C-r p q"))
+                  (should (= (window-total-height upper) height))))))
+        (tab-bar-mode (if original 1 -1))))))
+
 (ert-deftest my-test-editing-live-windows-tabs-and-buffers ()
   "画面分割とタブを切り替えても、バッファと未保存編集を保つ。"
   :tags '(:tty-live)

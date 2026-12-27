@@ -31,7 +31,8 @@ readonly VAR_DIR="$EMACS_DIR/var"
 readonly STRAY_ELN_DIR="$EMACS_DIR/eln-cache"
 # パッケージのアーカイブと復元対象
 readonly PACKAGE_ARCHIVE="$EMACS_DIR/package.tar.gz"
-readonly PACKAGE_TARGET=("repos" "versions/default.el")
+readonly PACKAGE_REPOS="$PACKAGE_DIR/repos"
+readonly PACKAGE_LOCKFILE="$PACKAGE_DIR/versions/default.el"
 # 取得元。環境変数で上書きできる。
 # 接頭辞は Emacs 本体の EMACS_UNIBYTE 等と衝突しないよう EMACS_SETUP_ で揃える。
 EMACS_SETUP_MIRROR_URL="${EMACS_SETUP_MIRROR_URL:-https://ftp.jaist.ac.jp/pub/GNU/emacs}"
@@ -1227,6 +1228,20 @@ run_package_build() {
         -f straight-rebuild-all
 }
 
+# tar は指定された symlink の参照先を収録しない。作成・展開のどちらでも
+# 必須項目の実体を確かめる。各パッケージの内部リンクはそのまま扱う。
+validate_package_targets() {
+    local base="$1"
+    if [ -L "$base/$PACKAGE_REPOS" ] || [ ! -d "$base/$PACKAGE_REPOS" ]; then
+        echo "Error: $PACKAGE_REPOS には実体のあるディレクトリが必要です。" >&2
+        return 1
+    fi
+    if [ -L "$base/$PACKAGE_LOCKFILE" ] || [ ! -f "$base/$PACKAGE_LOCKFILE" ]; then
+        echo "Error: $PACKAGE_LOCKFILE には通常ファイルが必要です。" >&2
+        return 1
+    fi
+}
+
 ##### パッケージディレクトリの圧縮 #####
 # 一時ファイルの後始末は EXIT トラップで行う。RETURN トラップは exit や
 # errexit による終了で発火せず、まさに漏れる経路を塞げない。
@@ -1239,26 +1254,17 @@ packing_package() {
         exit 1
     fi
 
+    if ! validate_package_targets "$LOADS_DIR"; then
+        echo "Error: アーカイブを作成しません。" >&2
+        exit 1
+    fi
+
     (
         echo "Archiving package directory..."
 
-        tmp_list=$(mktemp)
-        tmp_archive=""
-        trap 'rm -f "$tmp_list"; if [ -n "$tmp_archive" ]; then rm -f "$tmp_archive"; fi' EXIT
-
-        # `PACKAGE_TARGET` はすべて揃っていることを要求する。
-        # 一部だけのアーカイブを許すと、展開側が完全性を要求するため
-        # 「自分で作ったアーカイブを復元できない」組み合わせが生まれる。
-        for target in "${PACKAGE_TARGET[@]}"; do
-            if [ ! -e "$LOADS_DIR/$PACKAGE_DIR/$target" ]; then
-                echo "Error: $PACKAGE_DIR/$target がありません。アーカイブを作成しません。" >&2
-                exit 1
-            fi
-            echo "$PACKAGE_DIR/$target" >> "$tmp_list"
-        done
-
         tmp_archive="$(mktemp "$EMACS_DIR/.package-XXXXXX.tar.gz")"
-        if ! tar -czf "$tmp_archive" -C "$LOADS_DIR" -T "$tmp_list"; then
+        trap 'rm -f "$tmp_archive"' EXIT
+        if ! tar -czf "$tmp_archive" -C "$LOADS_DIR" "$PACKAGE_REPOS" "$PACKAGE_LOCKFILE"; then
             echo "Error: Archive creation failed." >&2
             exit 1
         fi
@@ -1321,7 +1327,7 @@ extract_package() (
 
     local live="$LOADS_DIR/$PACKAGE_DIR"
     local backup="$LOADS_DIR/$PACKAGE_DIR.bak"
-    local staging staged target had_live=no
+    local staging staged had_live=no
 
     if [ ! -f "$PACKAGE_ARCHIVE" ]; then
         echo "Error: Archive file $PACKAGE_ARCHIVE not found." >&2
@@ -1355,16 +1361,11 @@ extract_package() (
     fi
 
     staged="$staging/$PACKAGE_DIR"
-    if [ ! -d "$staged" ]; then
-        echo "Error: アーカイブに $PACKAGE_DIR が含まれていません。既存のパッケージは変更していません。" >&2
+    # 展開物は親のリンク経由で一時ディレクトリ外の実体を参照してはならない。
+    if [ -L "$staged" ] || [ -L "$staged/versions" ] || ! validate_package_targets "$staging"; then
+        echo "Error: アーカイブの構成が不正です。既存のパッケージは変更していません。" >&2
         exit 1
     fi
-    for target in "${PACKAGE_TARGET[@]}"; do
-        if [ ! -e "$staged/$target" ]; then
-            echo "Error: アーカイブに $PACKAGE_DIR/$target が含まれていません。既存のパッケージは変更していません。" >&2
-            exit 1
-        fi
-    done
 
     ##### フェーズ B: 入れ替え #####
     if [ -e "$live" ] || [ -L "$live" ]; then

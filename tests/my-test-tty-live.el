@@ -921,7 +921,7 @@ completing-read、Vertico、Consult、xref 履歴は実際の実装を使う。"
           (dolist (failure failures)
             (princ (format "tty-live 失敗: %s\n" failure)
                    #'external-debugging-output))
-          (kill-emacs (if failures 1 0)))
+          (my-test-live-guard-finish (not failures)))
       (error
        (princ (format "tty-live ランナーエラー: %S\n" err)
               #'external-debugging-output)

@@ -104,6 +104,32 @@ assert_stub() {
     [ -x "$path" ] || guard_fatal "スタブ $path を作成できませんでした。実コマンドへフォールバックする危険があるため中止します。"
 }
 
+#### 実端末テストの完走判定 ####
+# 終了コード 0 だけでは実行漏れを区別できない。片方の起動だけ早期終了させる。
+if [ "$(uname)" = Linux ] && command -v script >/dev/null && command -v timeout >/dev/null; then
+    tty_dir="$(new_case_dir tty)" || guard_fatal "端末テスト領域を作成できません。"
+    cat > "$tty_dir/bin/emacs" <<'STUB'
+#!/bin/sh
+set -eu
+if [ "$MY_TTY_TEST_PHASE" != "$SKIP_PHASE" ]; then
+    touch "$HOME/tty-complete-$MY_TTY_TEST_PHASE"
+fi
+STUB
+    chmod +x "$tty_dir/bin/emacs"
+    for phase in write read; do
+        if output="$(SKIP_PHASE="$phase" "$MAKE_CMD" test-tty-live \
+                EMACS="$tty_dir/bin/emacs" STRAIGHT_DIR="$tty_dir/straight" 2>&1)"; then
+            record_fail "端末テストの早期終了を見逃した ($phase)"
+        elif [[ $output = *"tty-live 未完走: $phase"* ]]; then
+            record_pass "端末テストの早期終了を検出 ($phase)"
+        else
+            record_fail "端末テストの完走確認前に失敗 ($phase)"
+        fi
+    done
+else
+    record_skip "端末テストの完走判定には Linux、script と timeout が必要"
+fi
+
 #### 注入スタブ ####
 
 # md5sum: N 回目の呼び出しだけ失敗する。常時失敗させると必ず最初のガードで止まり、

@@ -274,8 +274,13 @@ test-tty-live: | prepare-straight
 	export test_root; \
 	$(SHELL) -eu -c "$$MY_TTY_LIVE_SETUP"; \
 	sh -n "$$test_root/run-tty-test.sh"; \
-	MY_TTY_TEST_PHASE=write timeout $(MY_TTY_LIVE_TIMEOUT) script -qec "$$test_root/run-tty-test.sh" /dev/null; \
-	MY_TTY_TEST_PHASE=read timeout $(MY_TTY_LIVE_TIMEOUT) script -qec "$$test_root/run-tty-test.sh" /dev/null
+	for phase in write read; do \
+		MY_TTY_TEST_PHASE="$$phase" timeout $(MY_TTY_LIVE_TIMEOUT) script -qec "$$test_root/run-tty-test.sh" /dev/null; \
+		if [ ! -f "$$test_root/tty-complete-$$phase" ]; then \
+			printf 'tty-live 未完走: %s\n' "$$phase" >&2; \
+			exit 1; \
+		fi; \
+	done
 
 # GUI も tty-live と同じ early-init ラッパーで保存先を隔離し、STRAIGHT_DIR の依存を使う。
 .PHONY: test-platform test-gui

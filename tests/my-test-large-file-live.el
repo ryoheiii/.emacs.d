@@ -345,7 +345,7 @@
         (when imenu-incomplete
           (my-test-large-file-live--record
            "imenu-incomplete=t (索引の時間制限に到達したため速度の成功測定から除外)"))
-        (kill-emacs (if ok 0 1)))
+        (my-test-live-guard-finish ok))
     (error
      (my-test-large-file-live--record "runner-error=%S" err)
      (kill-emacs 1))))

@@ -26,19 +26,29 @@
 (setq require-final-newline t)          ; 保存時に最終改行を自動付与(POSIX 準拠)
 
 ;;; 選択文字列からの検索
-;; 選択した文字列を検索語として isearch を開始する。
-(advice-add 'isearch-mode :around
-            (lambda (orig-fn &rest args)
-              "選択した文字列があれば、それを初期検索語にして ORIG-FN を ARGS で呼ぶ。"
-              (if (and transient-mark-mode mark-active (not (eq (mark) (point))))
-                  (let ((search-text (buffer-substring-no-properties (mark) (point))))
-                    (isearch-update-ring search-text)
-                    (deactivate-mark)
-                    (apply orig-fn args)
-                    (if (car args)
-                        (isearch-repeat-forward)
-                      (isearch-repeat-backward)))
-                (apply orig-fn args))))
+(defun my/isearch-from-region (orig-fn &rest args)
+  "選択文字列で検索を始める。履歴の登録は isearch 自身に任せる。"
+  ;; 再帰編集では戻った時点で検索が終わっている。検索語を自前で取り込む
+  ;; コマンドも対象外にして、同じ語が二度入力されるのを防ぐ。
+  (if (and (use-region-p) (/= (point) (mark))
+           (not (nth 3 args))
+           (not (memq this-command '(isearch-forward-thing-at-point
+                                     isearch-forward-symbol-at-point))))
+      (let ((text (buffer-substring-no-properties (mark) (point))))
+        (deactivate-mark)
+        (apply orig-fn args)
+        ;; 正規表現検索でも選択部分は文字どおりに検索する。
+        (setq isearch-string (if isearch-regexp (regexp-quote text) text)
+              isearch-message (mapconcat #'isearch-text-char-description isearch-string ""))
+        ;; Migemo は後方検索の初回に現在位置も照合する。選択部分自身を
+        ;; 再び拾わないよう、通常の繰り返し検索と同じコマンドとして呼ぶ。
+        (let ((this-command (if isearch-forward
+                                'isearch-repeat-forward
+                              'isearch-repeat-backward)))
+          (funcall this-command)))
+    (apply orig-fn args)))
+
+(advice-add 'isearch-mode :around #'my/isearch-from-region)
 
 ;;; フォント設定
 ;; Ricty Diminished Discord フォントの設定

@@ -36,29 +36,42 @@
 ;; Pandoc コマンドの設定（遅延構築: 初回参照時にサブプロセスでバージョン取得）
 (defun my-get-pandoc-version ()
   "Pandoc のメジャーバージョンを整数で返す。取得できなければ nil。"
-  (let* ((version-str (shell-command-to-string "pandoc --version | head -n 1 | awk '{print $2}'"))
-         (version-num (when (string-match "\\([0-9]+\\)\\.\\([0-9]+\\)" version-str)
-                        (string-to-number (match-string 1 version-str)))))
-    version-num))
+  (with-temp-buffer
+    (when (eq 0 (condition-case nil
+                    (call-process "pandoc" nil '(t nil) nil "--version")
+                  (file-error nil)))
+      (goto-char (point-min))
+      (when (looking-at "pandoc[ \t]+\\([0-9]+\\)\\.[0-9]+")
+        (string-to-number (match-string 1))))))
 
 (defvar my-markdown-pandoc-command nil
-  "Pandoc コマンド文字列。初回参照時に遅延構築される。")
+  "Pandoc のコマンドと引数のリスト。初回参照時に遅延構築される。")
 
 (defun my-markdown-pandoc-command ()
   "Pandoc コマンドを遅延構築して返す。"
   (or my-markdown-pandoc-command
       (setq my-markdown-pandoc-command
             (let ((pandoc-ver (my-get-pandoc-version)))
-              (concat "pandoc"
-                      " -s"
-                      " --number-sections"
-                      " --toc --toc-depth=3"
-                      (if (and pandoc-ver (>= pandoc-ver 3))
-                          " --embed-resources --standalone"
-                        " --self-contained")
-                      " -f markdown -t html5"
-                      " --css " (shell-quote-argument my-markdown-css-file)
-                      " --include-after-body " (shell-quote-argument my-markdown-js-file))))))
+              ;; markdown-mode は文字列を空白で分割するため、パスは個別の引数で渡す。
+              (list "pandoc" "-s" "--number-sections" "--toc" "--toc-depth=3"
+                    (if (and pandoc-ver (>= pandoc-ver 3))
+                        "--embed-resources"
+                      "--self-contained")
+                    "-f" "markdown" "-t" "html5"
+                    "--css" my-markdown-css-file
+                    "--include-after-body" my-markdown-js-file)))))
+
+(defvar markdown-command)
+(defvar markdown-command-needs-filename)
+
+(defun my/markdown-quote-pandoc-args (original &rest args)
+  "ファイル名を渡す設定で Pandoc がシェル経由になる場合だけ引数を引用する。"
+  (if (and markdown-command-needs-filename
+           (consp markdown-command)
+           (eq markdown-command my-markdown-pandoc-command))
+      (let ((markdown-command (mapconcat #'shell-quote-argument markdown-command " ")))
+        (apply original args))
+    (apply original args)))
 
 (defun my/markdown-run-mdh (mdh source output log-buffer)
   "MDH で SOURCE を変換し、成功時だけ OUTPUT を更新する。ログは LOG-BUFFER に残す。"
@@ -89,19 +102,22 @@ mdh の実行失敗は *mdh* バッファに表示する。"
   (interactive "P")
   (unless buffer-file-name
     (user-error "先に Markdown をファイルへ保存してください"))
-  (let ((mdh (unless (or force-pandoc (file-remote-p buffer-file-name))
-               (executable-find "mdh"))))
+  (let* ((source (expand-file-name buffer-file-name))
+         (output (markdown-export-file-name ".html"))
+         (output-buffer (find-buffer-visiting output))
+         (mdh (unless (or force-pandoc (file-remote-p source))
+                (executable-find "mdh"))))
+    ;; markdown-export も変換前に出力先のバッファを消去するため、分岐前に検査する。
+    (when (and output-buffer (buffer-modified-p output-buffer))
+      (user-error "出力先の HTML バッファに未保存の変更があります"))
+    (when (or (eq output-buffer (current-buffer)) (file-equal-p source output))
+      (user-error "HTML の出力先が元の Markdown と同じです: %s" output))
     (if (not mdh)
         (progn
           (message "従来の Markdown 変換（Pandoc）を使用します")
-          (markdown-export))
-      (let* ((source (expand-file-name buffer-file-name))
-             (output (markdown-export-file-name ".html"))
-             (output-buffer (find-buffer-visiting output))
-             (log-buffer (get-buffer-create "*mdh*"))
-             (default-directory (file-name-directory source)))
-        (when (and output-buffer (buffer-modified-p output-buffer))
-          (user-error "出力先の HTML バッファに未保存の変更があります"))
+          (markdown-export output))
+      (let ((log-buffer (get-buffer-create "*mdh*"))
+            (default-directory (file-name-directory source)))
         (save-buffer)
         (with-current-buffer log-buffer
           (let ((inhibit-read-only t)) (erase-buffer)))
