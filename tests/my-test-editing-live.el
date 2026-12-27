@@ -336,14 +336,17 @@
       (unwind-protect
           (progn
             (let ((attempts 0))
-              (while (and (< attempts 100) (process-live-p process))
+              ;; 終了直後は出力が未処理のことがある。sentinel がプロセスを外すまで待つ。
+              (while (and (< attempts 100) (get-buffer-process compilation-buffer))
                 (accept-process-output process 0.05)
                 (sit-for 0.01)
                 (cl-incf attempts)))
+            (should-not (get-buffer-process compilation-buffer))
             (should-not (process-live-p process))
             (should (= (process-exit-status process) 1))
             (with-current-buffer compilation-buffer
-              (should (string-match-p "fixture failure" (buffer-string))))
+              ;; 冒頭に表示される printf コマンド自体を出力と取り違えない。
+              (should (string-match-p "^broken\\.c:2:1: error: fixture failure" (buffer-string))))
             (execute-kbd-macro (kbd "C-x `"))
             (should (equal buffer-file-name file))
             (should (= (line-number-at-pos) 2)))
