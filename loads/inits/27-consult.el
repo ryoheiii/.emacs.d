@@ -126,9 +126,24 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
       (orderless-style-dispatchers '(orderless-fast-dispatch))
       (orderless-matching-styles '(orderless-flex)))
 
+    (defvar-local my/corfu-saved-styles nil
+      "Corfu 有効化前の (バッファ固有の設定か . 補完スタイル)。")
+
     (defun my/setup-corfu-for-orderless ()
-      ;; 補完スタイルだけを設定する。自動補完の待ち時間・文字数は 28-corfu.el で設定する。
-      (setq-local completion-styles '(orderless-fast basic)))
+      "Corfu の有効時だけ補完スタイルを切り替える。"
+      (let ((styles '(orderless-fast basic)))
+        (if (bound-and-true-p corfu-mode)
+            (unless my/corfu-saved-styles
+              (setq my/corfu-saved-styles
+                    (cons (local-variable-p 'completion-styles) completion-styles))
+              (setq-local completion-styles styles))
+          (when my/corfu-saved-styles
+            ;; 利用中に別の設定へ変更されていたら、その値を優先する。
+            (when (equal completion-styles styles)
+              (if (car my/corfu-saved-styles)
+                  (setq-local completion-styles (cdr my/corfu-saved-styles))
+                (kill-local-variable 'completion-styles)))
+            (setq my/corfu-saved-styles nil)))))
 
     (add-hook 'corfu-mode-hook #'my/setup-corfu-for-orderless)))
 

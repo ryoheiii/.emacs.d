@@ -26,6 +26,26 @@
     (should (equal completion-styles '(orderless-fast basic)))
     (should (memq 'corfu-auto--post-command post-command-hook))))
 
+(ert-deftest my-test-deferred-corfu-restores-completion-styles ()
+  "Corfu を切ったら有効化前の補完設定に戻し、利用中の明示変更も残す。"
+  :tags '(:deferred)
+  (require 'corfu)
+  (dolist (local '(nil t))
+    (with-temp-buffer
+      (if local (setq-local completion-styles '(basic))
+        (kill-local-variable 'completion-styles))
+      (let ((before completion-styles))
+        (corfu-mode 1)
+        (corfu-mode 1)
+        (should (equal completion-styles '(orderless-fast basic)))
+        (corfu-mode -1)
+        (should (eq (local-variable-p 'completion-styles) local))
+        (should (equal completion-styles before))
+        (corfu-mode 1)
+        (setq-local completion-styles '(substring))
+        (corfu-mode -1)
+        (should (equal completion-styles '(substring)))))))
+
 (ert-deftest my-test-deferred-copilot-idle-delay ()
   "Copilot は入力停止から 0.2 秒待って補完する。"
   :tags '(:deferred)
