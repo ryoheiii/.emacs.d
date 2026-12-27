@@ -20,8 +20,9 @@
       (rename-file source destination))
      ((and (file-directory-p source) (file-directory-p destination))
       (dolist (name (directory-files source nil directory-files-no-dot-files-regexp))
-        (my/runtime--move (expand-file-name name source)
-                          (expand-file-name name destination)))
+        ;; 一覧の各要素は実際のファイル名。「~」もホームに展開しない。
+        (my/runtime--move (file-name-concat source name)
+                          (file-name-concat destination name)))
       (delete-directory source))
      (t
       (error "保存先の移行: 同名ファイルを上書きできません: %s → %s"

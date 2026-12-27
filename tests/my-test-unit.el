@@ -207,6 +207,23 @@
             (should-not (file-exists-p (expand-file-name name root)))))
       (delete-directory root t))))
 
+(ert-deftest my-test-unit-runtime-migration-literal-tilde ()
+  "旧ディレクトリの「~」をホームに展開せず、その名前のまま移す。"
+  :tags '(:unit)
+  (let ((root (make-temp-file "my-storage-tilde-" t))
+        (process-environment (copy-sequence process-environment)))
+    (unwind-protect
+        (progn
+          (setenv "HOME" (expand-file-name "external" root))
+          (my-test-unit--write root "external/keep" "keep")
+          (my-test-unit--write root "var/hist/~" "old")
+          (my-test-unit--write root "var/state/current" "new")
+          (my/runtime-migrate-layout root)
+          (should (equal (my-test-unit--read root "external/keep") "keep"))
+          (should (equal (my-test-unit--read root "var/state/~") "old"))
+          (should (equal (my-test-unit--read root "var/state/current") "new")))
+      (delete-directory root t))))
+
 (ert-deftest my-test-unit-runtime-migration-refuses-overwrite ()
   "移行先に同名ファイルがあれば両方を残す。衝突を解消すれば再開できる。"
   :tags '(:unit)
