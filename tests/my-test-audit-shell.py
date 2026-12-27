@@ -1052,6 +1052,20 @@ class AuditShellTests(unittest.TestCase):
                     self.assertEqual((bench / 'my-bench-early-init-real.el').read_text(),
                                      (fake / 'early-init.el').read_text())
 
+    def test_lockfile_checker_rejects_malformed_envelope(self):
+        """ペアを読み出せても外側のリストや末尾が壊れていれば失敗にする。"""
+        check = runpy.run_path(str(ROOT / 'tests/my-check-lockfile.py'))['check']
+        repos = self.root / 'repos'
+        repos.mkdir()
+        lock = self.root / 'lock.el'
+        pair = '("example" . "' + '0' * 40 + '")'
+        for template in ('({}\n:epsilon', '({}))\n:epsilon', '(({}))\n:epsilon',
+                         '{}\n:epsilon', '({})', '({})\n:epsilon:epsilon'):
+            with self.subTest(template=template):
+                lock.write_text(template.format(pair))
+                with self.assertRaisesRegex(ValueError, '形式が不正'):
+                    check(lock, repos, ['example'])
+
     def test_lockfile_checker_detects_drift_missing_and_unlocked(self):
         check = runpy.run_path(str(ROOT / 'tests/my-check-lockfile.py'))['check']
         repos = self.root / 'repos'
