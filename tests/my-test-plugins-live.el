@@ -87,6 +87,28 @@
     (should (equal (buffer-string)
                    "int renamed;\nint f(void) {\n  return token;\n}\nint copy = renamed;\n"))))
 
+(ert-deftest my-test-plugins-live-rename-skips-truncated-code ()
+  "C-x C-a は長い行の画面外と、横スクロールで隠れた名前を変更しない。"
+  :tags '(:tty-live)
+  (my-test-plugins-live--fixture
+    (setq-local truncate-lines t)
+    (display-line-numbers-mode -1)
+    (let* ((auto-hscroll-mode nil)
+           (left "token     token   ")
+           (right " token token\nnext\n")
+           ;; 先頭・末尾の名前は完全に画面外。左右の切り詰め記号が
+           ;; それぞれ二番目の先頭、四番目の末尾に重なる。
+           (padding (make-string (- (+ (window-body-width) 10)
+                                    (length left) (length "token  token")) ?x)))
+      (insert left "token " padding right)
+      (goto-char (point-min))
+      (forward-char (1+ (length left)))
+      (set-window-hscroll nil 10)
+      (redisplay t)
+      (should (= (window-hscroll) 10))
+      (execute-kbd-macro (kbd "C-x C-a renamed RET"))
+      (should (equal (buffer-string) (concat left "renamed " padding right))))))
+
 (ert-deftest my-test-plugins-live-vundo-history-and-quit ()
   "履歴を前後へ移動し、q の取消と RET の確定後に通常編集へ戻る。"
   :tags '(:tty-live)
