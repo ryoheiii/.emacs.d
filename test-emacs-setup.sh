@@ -456,6 +456,9 @@ setup_uninstall_fixture() {
     : > "$src/info/emacs.info"
     : > "$HOME/.local/bin/emacs"
     : > "$HOME/.local/bin/emacs-30.2"
+    : > "$HOME/.local/bin/emacs-29.4.1" || harness_fatal "版付きバイナリを作成できません。"
+    : > "$HOME/.local/bin/emacs-30.2.bak" || harness_fatal "バックアップを作成できません。"
+    : > "$HOME/.local/bin/emacs-31-wrapper" || harness_fatal "ラッパーを作成できません。"
     : > "$HOME/.local/bin/emacsclient"
     : > "$HOME/.local/bin/etags"
     : > "$HOME/.local/share/man/man1/emacsclient.1.gz"
@@ -470,9 +473,12 @@ assert_uninstall() {
     local problems=""
     [ "$actual" -eq "$expected_exit" ] || problems="exit=$actual(期待 $expected_exit)"
     [ -d "$HOME/.local/downloads/emacs" ] && problems="$problems src残存"
+    [ -f "$HOME/.local/bin/emacs-30.2.bak" ] || problems="$problems バックアップ消失"
+    [ -f "$HOME/.local/bin/emacs-31-wrapper" ] || problems="$problems ラッパー消失"
     if [ "$expect_binaries_gone" = yes ]; then
         [ -e "$HOME/.local/bin/emacsclient" ] && problems="$problems emacsclient残存"
         [ -e "$HOME/.local/bin/emacs-30.2" ] && problems="$problems versioned残存"
+        [ -e "$HOME/.local/bin/emacs-29.4.1" ] && problems="$problems emacs-29.4.1残存"
         [ -e "$HOME/.local/share/man/man1/emacsclient.1.gz" ] && problems="$problems man残存"
         [ -e "$HOME/.local/share/info/emacs.info" ] && problems="$problems info残存"
     fi

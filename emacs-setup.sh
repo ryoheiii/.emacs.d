@@ -44,9 +44,13 @@ EMACS_SETUP_INDEX_URL="${EMACS_SETUP_INDEX_URL:-$EMACS_SETUP_MIRROR_URL/}"
 
 
 ##### バリデーション #####
+is_emacs_version() {
+    [[ "$1" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]
+}
+
 validate_version() {
     local ver="$1"
-    if [[ ! "$ver" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+    if ! is_emacs_version "$ver"; then
         echo "Error: Invalid version format '$ver'. Expected format: NN.N or NN.N.N (e.g., 30.1, 29.4.1)" >&2
         exit 1
     fi
@@ -1133,8 +1137,12 @@ uninstall_fallback_cleanup() {
         rm -f "$prefix/bin/$name"
         rm -f "$prefix/share/man/man1/$name.1" "$prefix/share/man/man1/$name.1.gz"
     done
-    # emacs-30.2 のようなバージョン付きバイナリ
-    rm -f "$prefix"/bin/emacs-[0-9]*
+    # バックアップや個人用ラッパーを残し、導入可能な版名に一致するものだけ消す。
+    for name in "$prefix"/bin/emacs-[0-9]*; do
+        if is_emacs_version "${name##*/emacs-}" && { [ -f "$name" ] || [ -L "$name" ]; }; then
+            rm -f "$name"
+        fi
+    done
 
     # info は他のソフトウェアの成果物と同居しうるため、
     # ソースツリーが持つファイル名だけを対象にする。
