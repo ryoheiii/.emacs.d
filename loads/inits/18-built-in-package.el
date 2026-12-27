@@ -137,13 +137,13 @@ ORIG は eglot-imenu、ARGS はその引数。公開契約の返り値は alist 
   (defun my/eglot-cc-project-p ()
     "compile_commands.json または .clangd を持つプロジェクトなら non-nil."
     (and buffer-file-name
-         (or (locate-dominating-file default-directory "compile_commands.json")
-             (locate-dominating-file default-directory ".clangd")
-             (locate-dominating-file
-              default-directory
-              (lambda (dir)
-                (file-exists-p
-                 (expand-file-name "build/compile_commands.json" dir)))))))
+         ;; .clangd/ などの同名ディレクトリを除外し、設定ファイルへのリンクは認める。
+         (locate-dominating-file
+          default-directory
+          (lambda (dir)
+            (or (file-regular-p (expand-file-name "compile_commands.json" dir))
+                (file-regular-p (expand-file-name ".clangd" dir))
+                (file-regular-p (expand-file-name "build/compile_commands.json" dir)))))))
   (defun my/eglot-cc-maybe-ensure ()
     "clangd があり CDB または .clangd を持つ C/C++ 実ソースのみ eglot を自動起動する.
 .clangd 単独 (CDB なし) のプロジェクトも意図的に自動起動対象とする."

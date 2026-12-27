@@ -105,6 +105,27 @@ NO-CLANGD が non-nil なら clangd 不在環境を模擬する。"
           (should-not (my-test-cpp-config--eglot-called-p with-cdb nil)))
       (delete-directory root t))))
 
+(ert-deftest my-test-cpp-config-eglot-project-files ()
+  "設定と同名のディレクトリは無視し、親の設定ファイルやリンクは認識する。"
+  :tags '(:cpp-config)
+  (dolist (name '("compile_commands.json" ".clangd" "build/compile_commands.json"))
+    (let* ((root (make-temp-file "my-test-eglot-project-" t))
+           (src (expand-file-name "src/" root))
+           (config (expand-file-name name root)))
+      (unwind-protect
+          (progn
+            (make-directory (expand-file-name name src) t)
+            (should-not (my-test-cpp-config--eglot-called-p src "sample.cpp"))
+            (make-directory (file-name-directory config) t)
+            (with-temp-file config)
+            (should (my-test-cpp-config--eglot-called-p src "sample.cpp"))
+            ;; 生成先のデータベースをプロジェクト直下から参照する構成。
+            (when (equal name "compile_commands.json")
+              (rename-file config (concat config ".generated"))
+              (make-symbolic-link "compile_commands.json.generated" config)
+              (should (my-test-cpp-config--eglot-called-p src "sample.cpp"))))
+        (delete-directory root t)))))
+
 (ert-deftest my-test-cpp-config-eglot-remote-clangd ()
   "TRAMP の C/C++ では接続先に clangd があるときだけ起動する。"
   :tags '(:cpp-config)
