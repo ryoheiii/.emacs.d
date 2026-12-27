@@ -944,7 +944,8 @@ Global、xref、候補取得、補完入力の呼び出しをそれぞれ *-call
                     (my/gtags-find-file "-P")))
       (funcall command)
       (should (equal (car candidate-calls) flag))
-      (should (equal (car global-calls) (list flag "sample")))
+      (should (equal (car global-calls)
+                     (list flag (if (equal flag "-P") "^sample$" "sample"))))
       (should (equal (nth 4 (car read-calls)) "sample"))
       ;; 未登録名や Global の正規表現もそのまま検索できる。
       (should-not (nth 3 (car read-calls)))
@@ -1295,6 +1296,35 @@ Global、xref、候補取得、補完入力の呼び出しをそれぞれ *-call
     (cl-letf (((symbol-function 'call-process)
                (lambda (&rest _) (signal 'file-missing '("global が無い")))))
       (should-error (my/gtags--candidates "-d") :type 'user-error))))
+
+(ert-deftest my-test-cpp-config-gtags-real-file-patterns ()
+  "C-t f の候補はパス全体に一致させ、候補にない正規表現はそのまま検索する。"
+  :tags '(:cpp-config :gtags-integration)
+  (skip-unless (and (executable-find "global") (executable-find "gtags")))
+  (let ((root (make-temp-file "my-test-file-gtags-" t))
+        (process-environment (copy-sequence process-environment)))
+    (unwind-protect
+        (let ((default-directory (file-name-as-directory root)))
+          (dolist (name '("GTAGSROOT" "GTAGSDBPATH" "GTAGSCONF" "GTAGSLABEL" "GTAGSLIBPATH"))
+            (setenv name nil))
+          (make-directory "src")
+          (make-directory "other/src" t)
+          (dolist (file '("src/a+b.c" "other/src/a+b.c" "src/ab.c" "src/a[1].c" "src/a1.c"))
+            (with-temp-file file (insert "/* fixture */\n")))
+          (should (zerop (call-process "gtags" nil nil nil)))
+          (pcase-dolist (`(,query . ,expected)
+                         '(("src/a+b.c" . "src/a+b.c")
+                           ("src/a[1].c" . "src/a[1].c")
+                           ("^src/a[0-9]\\.c$" . "src/a1.c")))
+            (let (files)
+              (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) query))
+                        ((symbol-function 'xref-show-xrefs)
+                         (lambda (fetcher &rest _)
+                           (dolist (item (funcall fetcher))
+                             (push (xref-file-location-file (xref-item-location item)) files)))))
+                (my/gtags-find-file))
+              (should (equal files (list (expand-file-name expected root)))))))
+      (delete-directory root t))))
 
 (ert-deftest my-test-cpp-config-gtags-real-candidates ()
   "実 GTAGS で定義・参照・未定義シンボル・ファイルの候補を区別する."
@@ -2273,14 +2303,15 @@ jsonrpc-process-connection を実際に作り、要求層をスタブせずに�
               (should (seq-some (lambda (item)
                                   (string-match-p "int callee" (xref-item-summary item)))
                                 shown))
-              ;; inlay hints: ON で overlay が付き、OFF で消える
-              (my/eglot-inlay-hints-toggle)
-              (should eglot-inlay-hints-mode)
-              (jit-lock-fontify-now (point-min) (point-max))
-              (should (my-test-cpp-config--wait #'my-test-cpp-config--inlay-overlay-p 10))
-              (my/eglot-inlay-hints-toggle)
-              (should-not eglot-inlay-hints-mode)
-              (should-not (my-test-cpp-config--inlay-overlay-p))
+              ;; 編集・スクロールなしで同じ範囲のヒントが毎回戻ること。
+              (dotimes (_ 3)
+                (my/eglot-inlay-hints-toggle)
+                (should eglot-inlay-hints-mode)
+                (jit-lock-fontify-now (point-min) (point-max))
+                (should (my-test-cpp-config--wait #'my-test-cpp-config--inlay-overlay-p 10))
+                (my/eglot-inlay-hints-toggle)
+                (should-not eglot-inlay-hints-mode)
+                (should-not (my-test-cpp-config--inlay-overlay-p)))
               ;; breadcrumb: eglot-imenu の範囲付き index で関数名が出る
               (goto-char (point-min))
               (search-forward "return callee(y)")
@@ -2316,6 +2347,12 @@ jsonrpc-process-connection を実際に作り、要求層をスタブせずに�
     (should-not (seq-some (lambda (arg) (string-prefix-p "--limit-results" arg))
                           (cdr entry))))
   (should eglot-extend-to-xref))
+
+(ert-deftest my-test-cpp-config-eglot-stays-out-of-flymake ()
+  "Eglot が遅延ロードされても既定では Flymake を自動起動しない。"
+  :tags '(:cpp-config)
+  (require 'eglot)
+  (should (memq 'flymake eglot-stay-out-of)))
 
 (ert-deftest my-test-cpp-config-eglot-report-progress-disabled ()
   "表示に使わない eglot の進捗通知を要求しない。"
@@ -2678,6 +2715,39 @@ NON-ESSENTIAL と BREADCRUMB は advice の適用条件を指定する。"
         (should-not (local-variable-p 'eglot-ignored-server-capabilities))))
     (should (equal (default-value 'eglot-ignored-server-capabilities) default))))
 
+(ert-deftest my-test-cpp-config-inlay-hints-stale-response ()
+  "OFF 後や再度 ON にした後、以前の応答でヒントを描き直さない。"
+  :tags '(:cpp-config)
+  (require 'eglot)
+  (with-temp-buffer
+    (let (callback results)
+      (cl-letf (((symbol-function 'eglot-managed-p) (lambda () t))
+                ((symbol-function 'eglot-server-capable) (lambda (&rest _) t))
+                ((symbol-function 'jsonrpc--async-request-1)
+                 (lambda (_conn _method _params &rest options)
+                   (setq callback (plist-get options :success-fn)))))
+        (my/eglot-inlay-hints-toggle)
+        ;; 次の描画を予約した直後に OFF にしても送信を残さない。
+        (when (boundp 'eglot--outstanding-inlay-regions-timer)
+          (eglot--update-hints (point-min) (point-max))
+          (should (timerp eglot--outstanding-inlay-regions-timer)))
+        (jsonrpc-async-request nil :textDocument/inlayHint nil
+                               :success-fn (lambda (value) (push value results))
+                               :deferred 'eglot--update-hints-1)
+        (my/eglot-inlay-hints-toggle)
+        (funcall callback 'late)
+        (should-not results)
+        (should-not (bound-and-true-p eglot--outstanding-inlay-regions-timer))
+        (my/eglot-inlay-hints-toggle)
+        (funcall callback 'stale)
+        (should-not results)
+        (jsonrpc-async-request nil :textDocument/inlayHint nil
+                               :success-fn (lambda (value) (push value results))
+                               :deferred 'eglot--update-hints-1)
+        (with-temp-buffer (funcall callback 'current))
+        (my/eglot-inlay-hints-toggle)
+        (should (equal results '(current)))))))
+
 (ert-deftest my-test-cpp-config-inlay-hints-local-settings ()
   "表示を戻したときやサーバーが対応しないときもバッファ固有の設定を保つ。"
   :tags '(:cpp-config)
@@ -2917,6 +2987,27 @@ NON-ESSENTIAL と BREADCRUMB は advice の適用条件を指定する。"
         (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "renamed")))
           (should-error (my-symbol-overlay-rename-in-function) :type 'user-error))
         (should (equal (buffer-string) source))))))
+
+(ert-deftest my-test-cpp-config-rename-cc-declaration-block ()
+  "属性や基底クラスに丸括弧があっても構造体全体を関数と誤認しない。"
+  :tags '(:cpp-config)
+  (require 'symbol-overlay)
+  (dolist (source '("struct alignas(16) S { int token; void f(){ int token; } };"
+                    "struct S : std::integral_constant<int, (1)> { int token; };"
+                    "struct __attribute__((packed)) S { int token; };"))
+    (with-temp-buffer
+      (insert source)
+      (c++-mode)
+      (goto-char (point-min))
+      (search-forward "token")
+      (should-not (my/symbol-overlay-function-bounds))))
+  ;; 戻り値の型に struct を含む関数は置換できる。
+  (with-temp-buffer
+    (insert "struct S make_s(int token) { return S{token}; }\n")
+    (c++-mode)
+    (goto-char (point-min))
+    (search-forward "token")
+    (should (my/symbol-overlay-function-bounds))))
 
 (ert-deftest my-test-cpp-config-rename-one-function ()
   "同一行の隣の関数やクラス内の別メソッドを置換しない。"

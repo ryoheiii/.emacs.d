@@ -249,6 +249,21 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
         (widen)
         (should (equal (buffer-string) (concat "barfoo " new " foobar foo")))))))
 
+(ert-deftest my-test-audit-rename-partially-hidden-symbol ()
+  :tags '(:audit)
+  (with-temp-buffer
+    (insert "foo foo foo")
+    (goto-char 1)
+    (put-text-property 6 7 'invisible t)
+    (cl-letf (((symbol-function 'window-start) (lambda (&rest _) 1))
+              ((symbol-function 'window-end) (lambda (&rest _) (point-max)))
+              ((symbol-function 'read-string) (lambda (&rest _) "longer")))
+      (my-symbol-overlay-rename-visible))
+    (should (equal (buffer-string) "longer foo longer"))
+    ;; 関数内置換には表示の制限を適用しない。
+    (my/symbol-overlay-replace-region "foo" "bar" (point-min) (point-max))
+    (should (equal (buffer-string) "longer bar longer"))))
+
 (ert-deftest my-test-audit-rename-preserves-narrowed-scope ()
   :tags '(:audit)
   (with-temp-buffer
@@ -377,6 +392,28 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
     (dolist (n '(0 1 -1))
       (should-error (my/split-window-horizontally-n n) :type 'user-error)
       (should-error (my/split-window-vertically-n n) :type 'user-error))))
+
+(ert-deftest my-test-audit-nvm-unusable-alias ()
+  "default 自体や参照先がディレクトリでも fnm の探索を続ける。"
+  :tags '(:audit)
+  (let* ((root (make-temp-file "my-test-nvm-" t))
+         (alias (expand-file-name "alias/default" root))
+         (process-environment (copy-sequence process-environment)))
+    (unwind-protect
+        (progn
+          (setenv "NVM_DIR" root)
+          (make-directory (expand-file-name "alias/lts" root) t)
+          (dolist (kind '(directory indirect))
+            (if (eq kind 'directory)
+                (make-directory alias)
+              (delete-directory alias)
+              (with-temp-file alias (insert "lts\n")))
+            (let (paths)
+              (cl-letf (((symbol-function 'my/copilot--prepend-to-path)
+                         (lambda (dir) (push dir paths))))
+                (my/copilot-setup-node-path))
+              (should (string-suffix-p "/fnm/aliases/default/bin" (car paths))))))
+      (delete-directory root t))))
 
 (ert-deftest my-test-audit-nvm-version-boundary ()
   :tags '(:audit)
@@ -903,7 +940,16 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
           (should (= (point) (point-max)))
           ;; タイマー経由の保存ではモードラインを光らせない（復元タイマーが立たない）
           (should-not my/mode-line-flash-timer)
+          ;; フォーカス喪失の自動保存でも入力中の空白を残す。
           (insert "\nint y = ")
+          (let ((my/all-frames-unfocused-p nil)
+                (my/focus-change-timer nil))
+            (cl-letf (((symbol-function 'frame-focus-state) (lambda (&optional _) nil)))
+              (my/handle-focus-change)))
+          (should-not (buffer-modified-p))
+          (should (equal (buffer-string) "int x = \nint y = "))
+          (should-not my/mode-line-flash-timer)
+          (insert " ")
           (save-buffer)
           (should (equal (buffer-string) "int x =\nint y ="))
           ;; 明示保存では従来どおり光らせる
@@ -917,6 +963,18 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
         (set-buffer-modified-p nil)
         (kill-buffer buffer))
       (delete-directory dir t))))
+
+(ert-deftest my-test-audit-markdown-electric-pair-local ()
+  :tags '(:audit)
+  (let ((was (default-value 'electric-pair-mode)))
+    (unwind-protect
+        (progn
+          (electric-pair-mode -1)
+          (with-temp-buffer
+            (markdown-mode)
+            (should electric-pair-mode)
+            (should-not (default-value 'electric-pair-mode))))
+      (electric-pair-mode (if was 1 -1)))))
 
 (ert-deftest my-test-audit-auto-save-visited-timer-wrapped ()
   :tags '(:audit)

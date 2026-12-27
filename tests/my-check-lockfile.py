@@ -10,10 +10,9 @@ import sys
 def check(lockfile, repos, allow_missing=()):
     text = lockfile.read_text()
     pattern = r'\("([^"/\n]+)"\s+\.\s+"([a-f0-9]{40})"\)'
-    pairs = re.findall(pattern, text)
-    remainder = re.sub(pattern, '', text)
-    if not pairs or re.sub(r'[\s()]|:epsilon', '', remainder):
+    if not re.fullmatch(rf'\s*\(\s*(?:{pattern}\s*)+\)\s*:epsilon\s*', text):
         raise ValueError('lockfile の形式が不正です')
+    pairs = re.findall(pattern, text)
     locked = dict(pairs)
     if len(locked) != len(pairs):
         raise ValueError('lockfile に重複があります')

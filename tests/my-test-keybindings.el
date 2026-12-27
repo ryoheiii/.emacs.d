@@ -105,7 +105,11 @@
     (dolist (entry (append my/key-guide-commands my/key-guide--cpp-commands
                           my/key-guide--extra-descriptions))
       (should-not (memq (cdr entry) seen))
+      (should (equal (my/key-guide-description (cdr entry)) (car entry)))
       (push (cdr entry) seen))
+    (should-not (my/key-guide-description 'my-test-unknown-command))
+    (let ((my/key-guide-commands '(("一時的な説明" . keyboard-quit))))
+      (should (equal (my/key-guide-description 'keyboard-quit) "一時的な説明")))
     (dolist (pair (accessible-keymaps (current-global-map)))
       (when (seq-every-p #'integerp (car pair))
         (map-keymap

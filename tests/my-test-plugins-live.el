@@ -69,6 +69,24 @@
     (should (equal (buffer-string)
                    "int first(void) {\n  int renamed_token = 1;\n  return renamed_token;\n}\n\nint second(void) {\n  int token = 2;\n  return token;\n}\nint token_long = 3;\n"))))
 
+(ert-deftest my-test-plugins-live-rename-skips-folded-code ()
+  "C-x C-a は hideshow で折りたたんだ関数本体を変更しない。"
+  :tags '(:tty-live)
+  (my-test-plugins-live--fixture
+    (c-mode)
+    (insert "int token;\nint f(void) {\n  return token;\n}\nint copy = token;\n")
+    (goto-char (point-min))
+    (search-forward "{")
+    (hs-hide-block)
+    (search-forward "return")
+    (should (invisible-p (point)))
+    (goto-char (point-min))
+    (search-forward "token")
+    (redisplay t)
+    (execute-kbd-macro (kbd "C-x C-a renamed RET"))
+    (should (equal (buffer-string)
+                   "int renamed;\nint f(void) {\n  return token;\n}\nint copy = renamed;\n"))))
+
 (ert-deftest my-test-plugins-live-vundo-history-and-quit ()
   "履歴を前後へ移動し、q の取消と RET の確定後に通常編集へ戻る。"
   :tags '(:tty-live)

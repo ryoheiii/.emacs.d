@@ -11,6 +11,7 @@
 (declare-function python-nav-end-of-defun "python")
 (declare-function python-nav-beginning-of-defun "python")
 (declare-function c-defun-name-and-limits "cc-cmds" (near))
+(declare-function c-looking-at-decl-block "cc-engine" (goto-start &optional limit))
 (declare-function c-syntactic-re-search-forward "cc-engine")
 (declare-function treesit-node-at "treesit")
 (declare-function treesit-parent-until "treesit")
@@ -278,9 +279,16 @@ irony 本体の `irony--locate-server-executable' と同じ探索経路を使う
          ("C-x a"   . my-symbol-overlay-rename-in-function) ; 関数・メソッド内の置換
          ("C-x C-g" . symbol-overlay-rename))               ; バッファ全体のシンボルを置換
   :preface
-  (defun my/symbol-overlay-replace-region (symbol new-name start end)
+  (defun my/symbol-overlay-visible-p (start end)
+    "START から END に折りたたみなどの不可視部分がなければ non-nil。"
+    (while (and (< start end) (not (invisible-p start)))
+      (setq start (next-char-property-change start end)))
+    (= start end))
+
+  (defun my/symbol-overlay-replace-region (symbol new-name start end &optional visible-only)
     "START から END の完全一致 SYMBOL を NEW-NAME へ一括置換する。
-既存の narrowing 内だけを編集し、シンボル境界はバッファ全体で判定する。"
+既存の narrowing 内だけを編集し、シンボル境界はバッファ全体で判定する。
+VISIBLE-ONLY が non-nil なら一部でも隠れているシンボルは変更しない。"
     (unless (and (stringp symbol) (not (string-empty-p symbol)))
       (user-error "カーソル位置にシンボルがありません"))
     (save-excursion
@@ -297,7 +305,9 @@ irony 本体の `irony--locate-server-executable' と同じ探索経路を使う
                 (goto-char start)
                 (atomic-change-group
                   (while (re-search-forward regexp limit t)
-                    (replace-match new-name t t))))
+                    (when (or (not visible-only)
+                              (my/symbol-overlay-visible-p (match-beginning 0) (match-end 0)))
+                      (replace-match new-name t t)))))
             (set-marker limit nil))))))
 
   ;; 現在のウィンドウ内のシンボルをリネーム
@@ -307,8 +317,8 @@ irony 本体の `irony--locate-server-executable' と同じ探索経路を使う
     (let* ((symbol (symbol-overlay-get-symbol))
            (new-name (read-string (format "「%s」の置換後の名前: " symbol)))
            (start (window-start))
-           (end (window-end)))
-      (my/symbol-overlay-replace-region symbol new-name start end)))
+           (end (window-end nil t)))
+      (my/symbol-overlay-replace-region symbol new-name start end t)))
 
   (defun my/symbol-overlay-function-bounds ()
     "現在位置を含む関数の範囲を返す。関数外なら nil を返す。
@@ -328,11 +338,13 @@ irony 本体の `irony--locate-server-executable' と同じ探索経路を使う
          ((derived-mode-p 'c-mode 'c++-mode 'objc-mode)
           (widen)
           (when-let* ((bounds (cdr (c-defun-name-and-limits nil))))
-            ;; cc-mode の defun には構造体定義なども含まれる。開き波括弧の前に
-            ;; 引数リストのない宣言では、構造体全体を置換しない。
+            ;; alignas(16) などの丸括弧を関数引数と誤認しないよう、
+            ;; 本体の開き波括弧で cc-mode に宣言ブロックかどうかを確認する。
             (goto-char (car bounds))
             (when (and (c-syntactic-re-search-forward "[({]" (cdr bounds) t)
-                       (eq (char-before) ?\())
+                       (eq (char-before) ?\()
+                       (c-syntactic-re-search-forward "{" (cdr bounds) t)
+                       (not (progn (backward-char) (c-looking-at-decl-block nil))))
               bounds)))
          ((derived-mode-p 'python-mode)
           (widen)

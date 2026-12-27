@@ -56,7 +56,7 @@ make test-startup   # 起動確認だけ
 | `make test-completion-stress` | 多数・大容量バッファでの実補完候補、Copilot 自動起動の送信上限と編集中の増加、端末補完のコンパイル警告 |
 | `make test-invariants` | グローバルモードのフック登録、feature のロード状態、ts モードと cc-mode のフック登録の一致、組み込みパッケージの固定 |
 | `make test-tty` | 対話画面を開かない batch 実行で、端末向け設定が読み込まれる条件を検証 |
-| `make test-tty-live` | 擬似端末（pty）で実際に `emacs -nw` を起動し、モードライン、端末初期化、`C-t`、操作検索・日本語のキー案内とヘルプ・80 桁の Git・Copilot Chat 下位メニューの表示幅・列揃えと退出後のキー、自動補完の起動待ち、補完ポップアップを検証 |
+| `make test-tty-live` | 擬似端末（pty）で実際に `emacs -nw` を起動し、モードライン、端末初期化、`C-t`、操作検索・日本語のキー案内とヘルプ・80 桁の Git・Copilot Chat 下位メニューの表示幅・列揃えと退出後のキー、自動補完の起動待ち、補完ポップアップを検証。clangd があれば同じ表示範囲での `C-t C-l` の繰り返しも検証 |
 | `make test-cpp-live` | 実 `emacs -nw` で 10 万行超の C ソースと多数のバッファを操作し、編集・undo・検索・補完・保存後の再起動、実 GNU Global の候補・参照・固定キーを検証 |
 | `make test-setup` | 隔離した HOME での `emacs-setup.sh`（引数、ダウンロードの原子性、パッケージ復元、clangd の導入と削除） |
 | `make test-guards` | テスト基盤と lint が、失敗を成功と誤判定しないことを故障注入で検査 |
