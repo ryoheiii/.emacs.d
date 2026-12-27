@@ -1347,10 +1347,10 @@ Global、xref、候補取得、補完入力の呼び出しをそれぞれ *-call
                      (push args calls)
                      (insert (if (member "--print0" args)
                                  "sample\0memory_pool_allocate\0"
-                               "sample\nmemory_pool_allocate\n"))
+                               "sample\n\nmemory_pool_allocate"))
                      0)))
-          (should (equal (sort (my/gtags--candidates flag) #'string<)
-                         '("memory_pool_allocate" "sample"))))
+          (should (equal (my/gtags--candidates flag)
+                         '("sample" "memory_pool_allocate"))))
         (should (equal calls (list (if (equal flag "-P")
                                        '("-c" "-P" "--print0" "--" "")
                                      (list "-c" flag "--" "")))))))))
@@ -2005,6 +2005,40 @@ CODE が nil ならタイムアウトと同じく code 無しにする。"
                     (and code (list (cons 'jsonrpc-error-code code)))
                     (list (cons 'jsonrpc-error-message message))))))
 
+(ert-deftest my-test-cpp-config-xref-reuses-line-start ()
+  "未訪問ファイルの行頭を再利用し、編集後も強調表示と位置を Eglot に揃える。"
+  :tags '(:cpp-config)
+  (my-test-cpp-config--with-lsp-stubs t nil
+    (with-temp-buffer
+      (let ((eglot--temp-location-buffers (make-hash-table :test #'equal))
+            (resolve (symbol-function 'eglot-uri-to-path))
+            (calls 0))
+        (puthash uri (current-buffer) eglot--temp-location-buffers)
+        (dotimes (_ 100) (insert "日本😀name\n"))
+        (insert "last")
+        (dolist (encoding '(eglot-move-to-utf-8-linepos eglot-move-to-utf-16-linepos
+                            eglot-move-to-utf-32-linepos))
+          (let ((eglot-move-to-linepos-function encoding))
+            (dolist (line '(97 98 99 99 3 150 98))
+              (let* ((range (plist-get (my-test-cpp-config--lsp-item "name" line 8)
+                                       :selectionRange))
+                     ;; 独自の列変換関数は Eglot 本来の経路を通す。
+                     (expected (let ((eglot-move-to-linepos-function
+                                      (lambda (n) (funcall encoding n))))
+                                 (eglot--xref-make-match "name" uri range))))
+                (cl-letf (((symbol-function 'eglot-uri-to-path)
+                           (lambda (u) (cl-incf calls) (funcall resolve u))))
+                  (should (equal-including-properties
+                           expected (eglot--xref-make-match "name" uri range)))))))
+          (goto-char (point-min))
+          (insert "new\n"))
+        (should (< calls 10))
+        ;; 別のプロジェクトから同じファイルへ飛ぶときは、サーバー登録を更新する。
+        (puthash file 'other eglot--servers-by-xrefed-file)
+        (eglot--xref-make-match "name" uri '(:start (:line 10 :character 4)
+                                            :end (:line 10 :character 8)))
+        (should (eq (gethash file eglot--servers-by-xrefed-file) 'server))))))
+
 (ert-deftest my-test-cpp-config-lsp-callers ()
   "呼び出し元は incomingCalls の fromRanges を呼び出し箇所ごとに 1 件ずつ表示する."
   :tags '(:cpp-config)
@@ -2555,6 +2589,20 @@ jsonrpc-process-connection を実際に作り、要求層をスタブせずに�
   (dolist (hook '(c-mode-hook c++-mode-hook c-ts-mode-hook c++-ts-mode-hook))
     (should (memq 'my/breadcrumb-cc-setup (default-value hook)))
     (should-not (memq 'breadcrumb-local-mode (default-value hook)))))
+
+(ert-deftest my-test-cpp-config-which-func-deferred ()
+  "C/C++ のジャンプ先では関数名表示を保ち、Imenu の索引は必要時に作る。"
+  :tags '(:cpp-config)
+  (dolist (mode '(c-mode c++-mode c-ts-mode c++-ts-mode))
+    (when (or (memq mode '(c-mode c++-mode))
+              (my/treesit-cc-grammar-ready-p (if (eq mode 'c-ts-mode) 'c 'cpp)))
+      (with-temp-buffer
+        (insert "int fixture_function(void)\n{\n  return 1;\n}\n")
+        (funcall mode)
+        (should which-func-mode)
+        (should-not imenu--index-alist)
+        (let ((imenu-auto-rescan t))
+          (should (car (imenu--make-index-alist t))))))))
 
 (ert-deftest my-test-cpp-config-breadcrumb-size-boundary ()
   "C/C++ の自動表示だけに上限を適用し、nil なら制限を解除できる。"

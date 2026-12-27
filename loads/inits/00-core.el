@@ -118,6 +118,9 @@ idle 自動保存では光らせない。"
 (put 'downcase-region 'disabled nil) ; C-x C-l -> downcase
 ;; 現在の関数名をモードラインに表示する。
 (which-function-mode 1)
+;; C/C++ のジャンプ先で clangd の応答を待たず、Imenu 索引は入力が止まってから作る。
+(dolist (mode '(c-mode c++-mode c-ts-mode c++-ts-mode))
+  (add-to-list 'which-func-non-auto-modes mode))
 
 ;;; スクロール設定
 (setq scroll-conservatively 101
