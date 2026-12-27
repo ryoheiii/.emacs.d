@@ -348,6 +348,21 @@
         (funcall idle)
         (should (= loads 2))))))
 
+(ert-deftest my-test-deferred-yasnippet-wsl-drive ()
+  "WSL の環境変数がなくてもリンク先の Windows ドライブだけ一括読み込みする。"
+  :tags '(:deferred)
+  (let ((process-environment (cons "WSL_DISTRO_NAME" process-environment))
+        (operating-system-release "6.6.0-microsoft-standard-WSL2")
+        (system-type 'gnu/linux))
+    (cl-letf (((symbol-function 'file-truename)
+               (lambda (dir) (if (equal dir "link") "/mnt/c/snippets" dir))))
+      (should (my/yas--wsl-directory-p "link"))
+      (should-not (my/yas--wsl-directory-p "/home/local"))
+      (let ((operating-system-release "6.6.0-generic"))
+        (should-not (my/yas--wsl-directory-p "link"))
+        (setenv "WSL_DISTRO_NAME" "Test")
+        (should (my/yas--wsl-directory-p "link"))))))
+
 (ert-deftest my-test-deferred-yasnippet-external-source ()
   "外部配置は一時領域で解析する。編集先は原本のまま、再読込で変更と削除も反映する。"
   :tags '(:deferred)

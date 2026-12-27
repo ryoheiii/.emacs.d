@@ -21,7 +21,10 @@
 
 (defun my/yas--wsl-directory-p (dir)
   "DIR が WSL の Windows ドライブ上にあるか判定する。"
-  (and (getenv "WSL_DISTRO_NAME")
+  (and (or (getenv "WSL_DISTRO_NAME")
+           ;; 起動元から環境変数が渡らない場合もある。
+           (and (eq system-type 'gnu/linux)
+                (string-match-p "microsoft" (downcase operating-system-release))))
        (string-match-p "\\`/mnt/[a-z]/" (file-truename dir))))
 
 (defun my/yas--copy-mode (dir tmp)
