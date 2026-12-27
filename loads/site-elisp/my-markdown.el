@@ -134,7 +134,7 @@ mdh の実行失敗は *mdh* バッファに表示する。"
   (visual-line-mode 1)                 ; ソフト折り返し
   (display-line-numbers-mode 1)        ; 行番号
   (outline-minor-mode 1)               ; 見出し折りたたみ
-  (electric-pair-mode 1)               ; 括弧補完
+  (electric-pair-local-mode 1)         ; 括弧補完をこのバッファだけで有効化
   (setq-local markdown-indent-on-enter t))
 
 ;; 折りたたみ `<details>` を挿入

@@ -949,6 +949,18 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
         (kill-buffer buffer))
       (delete-directory dir t))))
 
+(ert-deftest my-test-audit-markdown-electric-pair-local ()
+  :tags '(:audit)
+  (let ((was (default-value 'electric-pair-mode)))
+    (unwind-protect
+        (progn
+          (electric-pair-mode -1)
+          (with-temp-buffer
+            (markdown-mode)
+            (should electric-pair-mode)
+            (should-not (default-value 'electric-pair-mode))))
+      (electric-pair-mode (if was 1 -1)))))
+
 (ert-deftest my-test-audit-auto-save-visited-timer-wrapped ()
   :tags '(:audit)
   ;; auto-save-visited-mode を有効化するとタイマーの関数がラッパーへ差し替わり、引数は維持される。
