@@ -452,12 +452,15 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
 
 (ert-deftest my-test-audit-nvm-version-boundary ()
   :tags '(:audit)
-  (let ((root (make-temp-file "my-test-nvm-" t)) (process-environment (copy-sequence process-environment)))
+  ;; 親ディレクトリ名の角括弧をワイルドカードとして扱わない。
+  (let ((root (make-temp-file "my-test-nvm-[dev]-" t))
+        (process-environment (copy-sequence process-environment)))
     (unwind-protect
         (progn
           (make-directory (expand-file-name "alias" root))
           (dolist (v '("v22.1.0" "v22.1.9" "v22.10.0" "v220.0.0"))
             (make-directory (expand-file-name (concat "versions/node/" v "/bin") root) t))
+          (make-directory (expand-file-name "versions/node/v22.11.0" root))
           (setenv "NVM_DIR" root)
           (dolist (entry '(("v22.1" . "v22.1.9") ("22" . "v22.10.0") ("22.1.0" . "v22.1.0")))
             (with-temp-file (expand-file-name "alias/default" root) (insert (car entry)))
@@ -465,7 +468,10 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
               (cl-letf (((symbol-function 'my/copilot--prepend-to-path)
                          (lambda (dir) (when (string-prefix-p root dir) (setq selected dir)))))
                 (my/copilot-setup-node-path))
-              (should (equal selected (expand-file-name (concat "versions/node/" (cdr entry) "/bin") root))))))
+              (should (equal selected (expand-file-name (concat "versions/node/" (cdr entry) "/bin") root)))))
+          ;; 版一覧を読めない環境でも、起動と他の導入先の探索を止めない。
+          (cl-letf (((symbol-function 'directory-files) (lambda (&rest _) (signal 'file-error nil))))
+            (should-not (my/copilot--nvm-bin root))))
       (delete-directory root t))))
 
 (ert-deftest my-test-audit-non-native-early-init ()
