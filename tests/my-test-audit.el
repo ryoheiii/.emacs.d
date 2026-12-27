@@ -249,6 +249,19 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
         (widen)
         (should (equal (buffer-string) (concat "barfoo " new " foobar foo")))))))
 
+(ert-deftest my-test-audit-rename-truncated-source ()
+  "範囲端で欠けた識別子から、別の短い識別子を置換しない。"
+  :tags '(:audit)
+  (with-temp-buffer
+    (insert "barfoo foo foobar")
+    (narrow-to-region 4 15)
+    (cl-letf (((symbol-function 'read-string) (lambda (&rest _) (ert-fail "入力前に中止する"))))
+      (dolist (pos '(5 13))
+        (goto-char pos)
+        (should-error (my-symbol-overlay-rename-visible) :type 'user-error)
+        (should-error (my-symbol-overlay-rename-in-function) :type 'user-error)))
+    (should (equal (buffer-string) "foo foo foo"))))
+
 (ert-deftest my-test-audit-rename-partially-hidden-symbol ()
   :tags '(:audit)
   (with-temp-buffer

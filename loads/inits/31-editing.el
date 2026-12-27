@@ -18,7 +18,6 @@
 (declare-function treesit-parent-until "treesit")
 (declare-function treesit-node-start "treesit.c")
 (declare-function treesit-node-end "treesit.c")
-(declare-function symbol-overlay-get-symbol "symbol-overlay")
 (declare-function my/safe-irony-completion-at-point "31-editing")
 (declare-function my/gtags-guard-output-sentinel "my-gtags")
 (declare-function my/gtags-guard-definition-source "my-gtags" (original &rest args))
@@ -341,11 +340,18 @@ VISIBLE-ONLY が non-nil なら一部でも隠れているシンボルは変更�
                       (replace-match new-name t t)))))
             (set-marker limit nil))))))
 
+  (defun my/symbol-overlay-name ()
+    "カーソル位置のシンボルが編集可能範囲に収まる場合だけ、その名前を返す。"
+    (let ((bounds (save-restriction (widen) (bounds-of-thing-at-point 'symbol))))
+      (unless (and bounds (<= (point-min) (car bounds) (cdr bounds) (point-max)))
+        (user-error "カーソル位置に完全なシンボルがありません"))
+      (buffer-substring-no-properties (car bounds) (cdr bounds))))
+
   ;; 現在のウィンドウ内のシンボルをリネーム
   (defun my-symbol-overlay-rename-visible ()
     "現在のウィンドウ内に表示されているシンボルのみをリネームする."
     (interactive)
-    (let* ((symbol (symbol-overlay-get-symbol))
+    (let* ((symbol (my/symbol-overlay-name))
            (new-name (read-string (format "「%s」の置換後の名前: " symbol)))
            (start (window-start))
            (end (window-end nil t)))
@@ -416,7 +422,7 @@ VISIBLE-ONLY が non-nil なら一部でも隠れているシンボルは変更�
     (interactive)
     (let* ((bounds (or (my/symbol-overlay-function-bounds)
                        (user-error "カーソル位置を含む関数の範囲を特定できません")))
-           (symbol (symbol-overlay-get-symbol))
+           (symbol (my/symbol-overlay-name))
            (new-name (read-string (format "「%s」の置換後の名前: " symbol))))
       (my/symbol-overlay-replace-region symbol new-name (car bounds) (cdr bounds)))))
 
