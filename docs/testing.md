@@ -79,6 +79,8 @@ make test-startup   # 起動確認だけ
 
 `my-test-editing-live.el` も同じ実起動から読み込み、ファイル・範囲編集・複数カーソル・
 画面とタブ・C/C++ の折りたたみと Imenu-list・Dired・コンパイルエラーへの移動・Markdown／Org を操作する。
+Imenu-list を閉じた後のモードラインと、範囲を絞った Markdown の HTML 出力・原稿の全文保持も検査する。
+変換には Pandoc を使い、未導入時は `cat` で同じ出力処理を通す。
 検索履歴・最近のファイル・カーソル位置は別プロセスでの復元まで確認する。
 外部変更の自動反映と未保存編集の保持、100 万文字の単一行への so-long 適用も検査する。
 `my-test-plugins-live.el` はスニペット、Undo ツリー、名前変更、表示切替、文書挿入、

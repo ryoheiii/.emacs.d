@@ -350,6 +350,32 @@
         (when (process-live-p process) (delete-process process))
         (when (buffer-live-p compilation-buffer) (kill-buffer compilation-buffer))))))
 
+(ert-deftest my-test-editing-live-markdown-export-narrowed ()
+  "範囲を絞って変換しても、範囲外の本文は原稿だけに残る。"
+  :tags '(:tty-live)
+  (my-test-editing-live--fixture
+    (let ((source (expand-file-name "日本語 原稿.md" directory))
+          (output (expand-file-name "日本語 原稿.html" directory))
+          (text "priorsection\n日本語の本文\nnextsection\n"))
+      (find-file source)
+      (insert text)
+      (execute-kbd-macro (kbd "M-< C-n C-SPC C-n C-x n n"))
+      (should (buffer-narrowed-p))
+      ;; Pandoc 未導入の環境でも同じ変換経路を検証する。
+      (unless (executable-find "pandoc") (setq-local markdown-command "cat"))
+      (execute-kbd-macro (kbd "C-u C-c C-c e"))
+      (should (equal (buffer-string) "日本語の本文\n"))
+      (execute-kbd-macro (kbd "C-x n w"))
+      (should (equal (buffer-string) text))
+      (should-not (buffer-modified-p))
+      (with-temp-buffer
+        (insert-file-contents source)
+        (should (equal (buffer-string) text)))
+      (with-temp-buffer
+        (insert-file-contents output)
+        (should (search-forward "日本語の本文" nil t))
+        (should-not (string-match-p "priorsection\\|nextsection" (buffer-string)))))))
+
 (ert-deftest my-test-editing-live-markdown-and-org ()
   "Markdown の挿入と Org の見出し・TODO 遷移を実キーで確認する。"
   :tags '(:tty-live)
