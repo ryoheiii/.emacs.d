@@ -901,6 +901,8 @@ class AuditShellTests(unittest.TestCase):
         (fake / 'early-init.el').write_text(';;; -*- lexical-binding: t; -*-\n')
         self.assertEqual(self.run_cmd('git', 'init', '-q', str(fake)).returncode, 0)
         self.assertEqual(self.run_cmd('git', '-C', str(fake), 'add', '.').returncode, 0)
+        # 作業ツリー内での計測にも、未ステージの変更を反映する。
+        (fake / 'early-init.el').write_text(';;; 未ステージの変更\n')
         emacs = self.bin / 'fixture emacs'
         emacs.write_text('#!/bin/sh\nprintf "%s\\n" "$HOME" > "$HOME/observed-home"\n'
                          'printf "MY_BENCH t1_window_setup=0.1\\nMY_BENCH end\\n"\n')
@@ -914,6 +916,9 @@ class AuditShellTests(unittest.TestCase):
                 self.assertEqual(len((out / f'{mode}-manifest.tsv').read_text().splitlines()), 1)
                 bench = fake / 'var/cache/bench' / mode
                 self.assertEqual((bench / 'observed-home').read_text().strip(), str(bench))
+                if mode == 'now':
+                    self.assertEqual((bench / 'my-bench-early-init-real.el').read_text(),
+                                     (fake / 'early-init.el').read_text())
 
     def test_lockfile_checker_detects_drift_missing_and_unlocked(self):
         check = runpy.run_path(str(ROOT / 'tests/my-check-lockfile.py'))['check']
