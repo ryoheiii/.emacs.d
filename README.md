@@ -62,7 +62,9 @@ emacs -nw                              # 初回は straight がパッケージ�
 | Nerd Font | `M-x nerd-icons-install-fonts` | GUI のアイコン表示だけに影響。端末では使わない |
 
 `--setup-node` は `~/.local/downloads/node/` に公式の `node-v<版>-linux-<x64|arm64|armv7l>.tar.xz` があればそれを使い
-（`python3` 3.9 以降が必要）、無ければ fnm 経由で取得する。`--uninstall-node` はオフライン導入分と、このスクリプトが導入した fnm を
+（`python3` 3.9 以降が必要）、無ければ fnm 経由で取得する。
+オフライン導入先の `~/.local/share/nodejs` がシンボリックリンクの場合、リンク先を保護するため導入を中止する。
+`--uninstall-node` はオフライン導入分と、このスクリプトが導入した fnm を
 配下のバージョンごと削除する。既存の fnm で入れた Node.js は削除せず、手順を案内する。
 
 ### GitHub へ到達できない環境

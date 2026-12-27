@@ -773,6 +773,24 @@ class AuditShellTests(unittest.TestCase):
                 self.assertTrue(sentinel.is_file())
                 active.unlink(missing_ok=True)
 
+    def test_node_install_preserves_linked_install_base(self):
+        """導入先のリンクをたどって別の場所の同版を置き換えない。"""
+        live = self.node_archive()
+        external = self.root / 'external-nodejs'
+        sentinel = external / live.name / 'keep'
+        sentinel.parent.mkdir(parents=True)
+        sentinel.write_text('keep')
+        live.parent.parent.mkdir(parents=True)
+        live.parent.symlink_to(external)
+        active = self.home / '.local/node'
+        active.symlink_to('previous-node')
+        result = self.setup_cmd('--setup-node')
+        self.assertTrue(sentinel.is_file())
+        self.assertEqual(sentinel.read_text(), 'keep')
+        self.assertEqual(live.parent.readlink(), external)
+        self.assertEqual(active.readlink(), Path('previous-node'))
+        self.assertNotEqual(result.returncode, 0)
+
     def test_uninstall_node_preserves_linked_install_base(self):
         base = self.home / '.local/share/nodejs'
         base.parent.mkdir(parents=True)
