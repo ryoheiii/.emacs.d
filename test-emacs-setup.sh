@@ -474,7 +474,9 @@ setup_uninstall_fixture() {
     mkdir -p "$src/info" "$HOME/.local/bin" "$HOME/.local/share/man/man1" \
              "$HOME/.local/share/info"
     printf 'uninstall:\n\t@exit %s\n' "$uninstall_rc" > "$src/Makefile"
-    : > "$src/info/emacs.info"
+    # ソースの info/ には共有索引とインストールされない補助ファイルもある。
+    touch "$src"/info/{dir,drawers.txt,emacs.info.bak,emacs.info,emacs.info-1,drawers.png,example.jpg} \
+        || harness_fatal "Info ソースを作成できません。"
     : > "$HOME/.local/bin/emacs"
     : > "$HOME/.local/bin/emacs-30.2"
     : > "$HOME/.local/bin/emacs-29.4.1" || harness_fatal "版付きバイナリを作成できません。"
@@ -483,7 +485,8 @@ setup_uninstall_fixture() {
     : > "$HOME/.local/bin/emacsclient"
     : > "$HOME/.local/bin/etags"
     : > "$HOME/.local/share/man/man1/emacsclient.1.gz"
-    : > "$HOME/.local/share/info/emacs.info"
+    touch "$HOME"/.local/share/info/{dir,dir.gz,drawers.txt,emacs.info.bak,other.info,emacs.info,emacs.info-1.gz,drawers.png,example.jpg} \
+        || harness_fatal "Info の検査用ファイルを作成できません。"
 }
 
 assert_uninstall() {
@@ -496,12 +499,18 @@ assert_uninstall() {
     [ -d "$HOME/.local/downloads/emacs" ] && problems="$problems src残存"
     [ -f "$HOME/.local/bin/emacs-30.2.bak" ] || problems="$problems バックアップ消失"
     [ -f "$HOME/.local/bin/emacs-31-wrapper" ] || problems="$problems ラッパー消失"
+    local entry
+    for entry in dir dir.gz drawers.txt emacs.info.bak other.info; do
+        [ -f "$HOME/.local/share/info/$entry" ] || problems="$problems $entry消失"
+    done
     if [ "$expect_binaries_gone" = yes ]; then
         [ -e "$HOME/.local/bin/emacsclient" ] && problems="$problems emacsclient残存"
         [ -e "$HOME/.local/bin/emacs-30.2" ] && problems="$problems versioned残存"
         [ -e "$HOME/.local/bin/emacs-29.4.1" ] && problems="$problems emacs-29.4.1残存"
         [ -e "$HOME/.local/share/man/man1/emacsclient.1.gz" ] && problems="$problems man残存"
-        [ -e "$HOME/.local/share/info/emacs.info" ] && problems="$problems info残存"
+        for entry in emacs.info emacs.info-1.gz drawers.png example.jpg; do
+            [ -e "$HOME/.local/share/info/$entry" ] && problems="$problems $entry残存"
+        done
     fi
     if [ -z "$problems" ]; then
         record_pass "$desc"

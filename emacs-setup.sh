@@ -1141,13 +1141,17 @@ uninstall_fallback_cleanup() {
         fi
     done
 
-    # info は他のソフトウェアの成果物と同居しうるため、
-    # ソースツリーが持つファイル名だけを対象にする。
+    # info/dir は他のソフトウェアと共用する索引。ソースにも同名のファイルが
+    # あるため、導入対象のマニュアル・分割文書と画像だけを削除する。
     if [ -d "$EMACS_SRC_DIR/info" ]; then
         for info_name in "$EMACS_SRC_DIR"/info/*; do
-            [ -e "$info_name" ] || continue
-            info_name="$(basename "$info_name")"
-            rm -f "$prefix/share/info/$info_name" "$prefix/share/info/$info_name.gz"
+            [ -f "$info_name" ] || continue
+            info_name="${info_name##*/}"
+            if [[ "$info_name" =~ \.info(-[0-9]+)?$ ]]; then
+                rm -f "$prefix/share/info/$info_name" "$prefix/share/info/$info_name.gz"
+            elif [[ "$info_name" = *.jpg || "$info_name" = *.png ]]; then
+                rm -f "$prefix/share/info/$info_name"
+            fi
         done
     fi
 }
