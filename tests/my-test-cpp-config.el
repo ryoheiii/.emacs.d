@@ -615,13 +615,37 @@ ERROR そのものの場合に限る。関数本体の中だけが壊れてい�
                  '(("  public:"          . after)
                    ("  private:"         . after)
                    ("  protected:"       . after)
+                   ("  PUBLIC:"          . nil)
+                   ("  Private:"         . nil)
                    ("    case 1:"        . nil)
                    ("  int a = b ? c :"  . nil)
                    ("  std::"            . nil)))
     (with-temp-buffer
       (c++-mode)
       (insert line)
-      (should (eq (my/c-ts-layout-colon) expected)))))
+      (let ((case-fold-search t))
+        (should (eq (my/c-ts-layout-colon) expected))))))
+
+(ert-deftest my-test-cpp-config-c-ts-preprocessor-layout ()
+  "前処理指令を途中で分割せず、次行からマクロ本体へコードを取り込まない。"
+  :tags '(:cpp-config)
+  (dolist (input '("#define END }\n;" "  #define OPEN {  \n\n    }"
+                   "/* コメント */ #define END }\n;"
+                   "/* 注記\n */ #define END }\n;" "#define END /* 注記\n */ }\n;"
+                   "#define LABEL :\n    :" "#define END \\\n    }\nelse"
+                   "#define END \\\n    f(); \\\n    }\n;"))
+    (with-temp-buffer
+      (c++-mode)
+      (insert input)
+      (my/c-ts-pre-layout-fixups)
+      (should (equal (buffer-string) input))))
+  (dolist (input '("#define END }" " #define OPEN {" "#define BODY \\\n    f();"))
+    (with-temp-buffer
+      (c++-mode)
+      (insert input)
+      (should (my/c-ts-layout-inhibit-p))
+      (insert "\nint x;")
+      (should (eq (my/c-ts-layout-semi) 'after)))))
 
 (ert-deftest my-test-cpp-config-c-ts-brace-cleanup ()
   "`}' の後ろの改行を `;' / `,' / else / while / catch のときだけ取り消す."
@@ -726,6 +750,14 @@ helper の直接呼び出しでは electric-layout / electric-indent との連�
     (insert "// }\n")
     (my-test-cpp-config--type "else")
     (should (equal (buffer-string) "// }\nelse")))
+  (with-temp-buffer
+    (c++-ts-mode)
+    (insert "#define END ")
+    (my-test-cpp-config--type "}")
+    (should (equal (buffer-string) "#define END }"))
+    (insert "\n")
+    (my-test-cpp-config--type ";")
+    (should (equal (buffer-string) "#define END }\n;\n")))
   ;; DEL が ts モードでも hungry delete へ解決されること
   (with-temp-buffer
     (c++-ts-mode)

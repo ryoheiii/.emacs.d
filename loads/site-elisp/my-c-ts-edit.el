@@ -51,13 +51,35 @@ cc-mode の `c-semi&comma-inside-parenlist' 相当（for の区切りで改行�
   (let ((open (nth 1 (syntax-ppss))))
     (and open (eq (char-after open) ?\())))
 
+(defun my/c-ts--directive-p ()
+  "現在行が前処理指令またはその継続行なら non-nil。"
+  (save-excursion
+    (beginning-of-line)
+    ;; 行末のバックスラッシュや複数行コメントでつながる論理行の先頭へ戻る。
+    (let ((more t))
+      (while (and more (not (bobp)))
+        (let ((state (syntax-ppss)))
+          (cond
+           ((nth 4 state)
+            (goto-char (nth 8 state))
+            (beginning-of-line))
+           ((save-excursion
+              (backward-char)
+              (skip-chars-backward " \t")
+              (eq (char-before) ?\\))
+            (forward-line -1))
+           (t (setq more nil))))))
+    (forward-comment (point-max))
+    (eq (char-after) ?#)))
+
 (defun my/c-ts-layout-inhibit-p ()
-  "リテラル内・行途中・前置引数付きでは自動改行しない.
+  "リテラル内・前処理指令内・行途中・前置引数付きでは自動改行しない.
 前置引数付きの self-insert は cc-mode の電気コマンドも素通しにする
 （`C-u 2 ;' は `;;' を入れるだけで改行しない）。"
   (or current-prefix-arg
       (my/c-ts-in-literal-p)
-      (my/c-ts-before-nonblank-p)))
+      (my/c-ts-before-nonblank-p)
+      (my/c-ts--directive-p)))
 
 (defun my/c-ts-layout-open-brace ()
   "`{' の後ろで改行する."
@@ -80,16 +102,19 @@ case ラベル・三項演算子・スコープ解決演算子では改行しな
   (unless (my/c-ts-layout-inhibit-p)
     (save-excursion
       (beginning-of-line)
-      (when (looking-at "[ \t]*\\(public\\|private\\|protected\\)[ \t]*:[ \t]*$")
-        'after))))
+      (let ((case-fold-search nil))
+        (when (looking-at-p "[ \t]*\\(public\\|private\\|protected\\)[ \t]*:[ \t]*$")
+          'after)))))
 
 ;;; 自動改行後の整形
 (defun my/c-ts--join-to-previous (char sep)
   "現在位置の直前の非空白文字がコード中の CHAR なら間を SEP に置き換える。"
   (let ((token (point)))
     (skip-chars-backward " \t\n")
-    ;; 行コメント末尾の括弧などに結合すると、次の文までコメントになる。
-    (when (and (eq (char-before) char) (not (my/c-ts-in-literal-p)))
+    ;; 行コメントやマクロ本体に次の文を取り込まない。
+    (when (and (eq (char-before) char)
+               (not (my/c-ts-in-literal-p))
+               (not (my/c-ts--directive-p)))
       (delete-region (point) token)
       (insert sep))))
 
