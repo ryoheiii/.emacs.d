@@ -10,7 +10,49 @@
 
 (declare-function my-set-custom "early-init")
 (declare-function yas-global-mode "yasnippet")
+(declare-function yas--load-pending-jits "yasnippet")
+(declare-function yas--modes-to-activate "yasnippet")
 (defvar yas-snippet-dirs)
+(defvar yas--scheduled-jit-loads)
+(defvar xref-show-xrefs-function)
+
+;; 起動時に開いた c++-ts-mode では親モードの読み込みが保留され、
+;; 次のタグ移動で外部ドライブの全スニペットを同期走査することがある。
+(defvar-local my/yas--deferred nil
+  "タグ移動中にスニペットの初回読み込みを保留したか。")
+
+(defun my/yas--tag-jump-p ()
+  "Eglot と GNU Global で共通のタグ選択処理が実行中か返す。"
+  (eq (bound-and-true-p xref-show-xrefs-function) #'my/gtags--show))
+
+(defun my/yas--ensure-cc (&optional _mode)
+  "待機前や入力による中断後でも、候補を取得する時点で読み込む。"
+  (when (and my/yas--deferred (bound-and-true-p yas-minor-mode))
+    ;; .yas-setup.el からの再入を防ぐ。入力で中断した場合は保留を残す。
+    (let ((my/yas--deferred nil))
+      (yas--load-pending-jits))
+    (setq my/yas--deferred nil)))
+
+(defun my/yas--idle-load (buffer)
+  "BUFFER が残っていれば読み込み、入力があれば次の待機時に再試行する。"
+  (when (buffer-live-p buffer)
+    (with-current-buffer buffer
+      (when (and my/yas--deferred
+                 (or (my/yas--tag-jump-p)
+                     (eq t (while-no-input (my/yas--ensure-cc)))))
+        (run-with-idle-timer 2 nil #'my/yas--idle-load buffer)))))
+
+(defun my/yas--defer-tag-jump ()
+  "タグ移動中の初回走査を、移動先での入力待ちまで延期する。"
+  (when (and (my/yas--tag-jump-p)
+             (bound-and-true-p yas-minor-mode)
+             (derived-mode-p 'c-mode 'c++-mode 'c-ts-mode 'c++-ts-mode)
+             (seq-some (lambda (mode) (gethash mode yas--scheduled-jit-loads))
+                       (yas--modes-to-activate)))
+    (unless my/yas--deferred
+      (setq my/yas--deferred t)
+      (run-with-idle-timer 2 nil #'my/yas--idle-load (current-buffer)))
+    t))
 
 (defun my/yas-personal-snippet-dirs (&optional root)
   "個人スニペットの top-level ディレクトリ一覧を返す。
@@ -82,7 +124,11 @@ yasnippet は top-level dir 直下のディレクトリ名をメジャーモー�
 停止する。その場合はモードを有効化せず、警告して縮退する。"
   (setq yas-snippet-dirs (my/yas-resolve-snippet-dirs yas-snippet-dirs))
   (cond
-   (yas-snippet-dirs (yas-global-mode 1) t)
+   (yas-snippet-dirs
+    (advice-add 'yas--load-pending-jits :before-until #'my/yas--defer-tag-jump)
+    (advice-add 'yas--get-snippet-tables :before #'my/yas--ensure-cc)
+    (yas-global-mode 1)
+    t)
    (t (display-warning
        'my-config
        "利用できるスニペットディレクトリが無いため yas-global-mode を有効化しない"

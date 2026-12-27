@@ -254,8 +254,7 @@
   (require 'yasnippet)
   (should (memq 'yasnippet-snippets-dir yas-snippet-dirs)))
 
-;; yas--subdirs / yas--table-* / yas--load-pending-jits は内部関数だが、
-;; 「スニペットが実際に供給されるか」を検証する唯一の手段のためテスト側でのみ使う。
+;; スニペットが実際に供給されるか、内部のテーブルも確認する。
 (ert-deftest my-test-deferred-yasnippet-no-leaf-dirs ()
   :tags '(:deferred)
   ;; モード別のリーフディレクトリ (.../snippets/c-mode) を yas-snippet-dirs へ
@@ -278,6 +277,60 @@
     (yas--load-pending-jits)
     (should (memq 'c-mode (mapcar #'yas--table-mode (yas--get-snippet-tables))))
     (should (> (hash-table-count (yas--table-hash (yas--table-get-create 'c-mode))) 0))))
+
+(ert-deftest my-test-deferred-yasnippet-tag-jump ()
+  "タグ移動中は読み込まず、待機前に展開しても初回の候補を落とさない。"
+  :tags '(:deferred)
+  (require 'yasnippet)
+  (require 'xref)
+  (dolist (mode '(c-mode c++-mode c-ts-mode c++-ts-mode))
+    (with-temp-buffer
+      (setq major-mode mode)
+      (let ((yas--scheduled-jit-loads (make-hash-table))
+            (yas--tables (make-hash-table))
+            (loads 0))
+        (yas--schedule-jit
+         mode (lambda ()
+                (cl-incf loads)
+                ;; .yas-setup.el から候補を参照しても同じ読み込みに再入しない。
+                (when (= loads 1) (yas--get-snippet-tables))
+                (yas-define-snippets mode '(("zztest" "expanded")))))
+        (let ((xref-show-xrefs-function #'my/gtags--show))
+          (yas-minor-mode 1)
+          (should yas-minor-mode)
+          (should (zerop loads)))
+        (insert "zztest")
+        (should (yas-expand))
+        (should (equal (buffer-string) "expanded"))
+        (yas--get-snippet-tables)
+        (should (= loads 1))))))
+
+(ert-deftest my-test-deferred-yasnippet-tag-idle ()
+  "待機中に中断した読み込みは次の待機時に再試行し、通常の訪問では遅延しない。"
+  :tags '(:deferred)
+  (require 'yasnippet)
+  (require 'xref)
+  (with-temp-buffer
+    (setq major-mode 'c++-mode)
+    (let ((yas--scheduled-jit-loads (make-hash-table))
+          (loads 0) idle)
+      (cl-letf (((symbol-function 'run-with-idle-timer)
+                 (lambda (_secs _repeat fun &rest args)
+                   (setq idle (apply-partially #'apply fun args)))))
+        (yas--schedule-jit 'c++-mode (lambda () (cl-incf loads)))
+        (yas-minor-mode 1)
+        (should (= loads 1))
+        (yas--schedule-jit 'c++-mode (lambda () (cl-incf loads)))
+        (let ((xref-show-xrefs-function #'my/gtags--show))
+          (yas-minor-mode 1))
+        ;; 続けて別のタグを選んでいる間も、保留を失わない。
+        (let ((xref-show-xrefs-function #'my/gtags--show))
+          (funcall (prog1 idle (setq idle nil))))
+        (let ((unread-command-events '(?a)))
+          (funcall (prog1 idle (setq idle nil))))
+        (should (= loads 1))
+        (funcall idle)
+        (should (= loads 2))))))
 
 (ert-deftest my-test-deferred-yasnippet-no-fictional-mode ()
   :tags '(:deferred)
