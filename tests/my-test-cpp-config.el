@@ -647,6 +647,13 @@ ERROR そのものの場合に限る。関数本体の中だけが壊れてい�
       (insert input)
       (my/c-ts-pre-layout-fixups)
       (should (equal (buffer-string) expected))))
+  ;; 前行のコメントに次の文を取り込まない。大文字の識別子もキーワードと区別する。
+  (dolist (input '("// }\nelse" "// }\n;" "// {\n    }" "// 注記:  \n\n  :" "}\nELSE"))
+    (with-temp-buffer
+      (c++-mode)
+      (insert input)
+      (my/c-ts-pre-layout-fixups)
+      (should (equal (buffer-string) input))))
   ;; point の後ろに空白以外が残る行では何もしない（cc-mode の cleanup と同じ）。
   ;; 既存行の途中や行頭へ挿入したときに、前の行を巻き込ませないため。
   (pcase-dolist (`(,before ,after)
@@ -714,6 +721,11 @@ helper の直接呼び出しでは electric-layout / electric-indent との連�
     (my-test-cpp-config--type ";")
     (should (equal (buffer-substring-no-properties (point-min) (point-max))
                    "foo; bar")))
+  (with-temp-buffer
+    (c++-ts-mode)
+    (insert "// }\n")
+    (my-test-cpp-config--type "else")
+    (should (equal (buffer-string) "// }\nelse")))
   ;; DEL が ts モードでも hungry delete へ解決されること
   (with-temp-buffer
     (c++-ts-mode)
