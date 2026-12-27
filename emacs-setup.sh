@@ -174,37 +174,27 @@ validate_gui_toolkit() {
     esac
 }
 
-##### Node.js アーキテクチャ検出 #####
-# 成功時はアーキテクチャ名を stdout に出力し 0 を返す。
-# 非対応アーキテクチャの場合は stderr にメッセージを出し 1 を返す。
-detect_node_arch() {
-    local machine
-    machine="$(uname -m)"
+##### Node.js オフラインアーカイブの検索 #####
+# 候補なしは空出力で成功とし、検索自体の失敗だけを非ゼロで返す。
+find_node_tarball() {
+    local machine arch
+    if [ ! -e "$NODE_DL_DIR" ] && [ ! -L "$NODE_DL_DIR" ]; then
+        return 0
+    fi
+    [ -d "$NODE_DL_DIR" ] || return 1
+    machine="$(uname -m)" || return 1
     case "$machine" in
-        x86_64)  echo "x64" ;;
-        aarch64) echo "arm64" ;;
-        armv7l)  echo "armv7l" ;;
+        x86_64)  arch=x64 ;;
+        aarch64) arch=arm64 ;;
+        armv7l)  arch=armv7l ;;
         *)
             echo "Warning: Unsupported architecture for offline install: $machine" >&2
-            return 1
+            return 0
             ;;
     esac
-}
-
-##### Node.js オフラインインストールが可能か判定 #####
-# tarball が存在すれば 0 を返し、パスを stdout に出力する。
-# 存在しなければ 1 を返す。
-find_node_tarball() {
-    local arch tarball
-    arch="$(detect_node_arch)" || return 1
-
-    tarball="$(find "$NODE_DL_DIR" -maxdepth 1 -name "node-v*-linux-${arch}.tar.xz" 2>/dev/null \
-        | sort -V | tail -n 1)"
-
-    if [ -z "$tarball" ]; then
-        return 1
-    fi
-    echo "$tarball"
+    # pipefail で途中の失敗も呼び出し元へ返す。
+    find -H "$NODE_DL_DIR" -maxdepth 1 -name "node-v*-linux-${arch}.tar.xz" \
+        | sort -V | tail -n 1
 }
 
 ##### Node.js オフラインインストール #####
@@ -430,9 +420,11 @@ setup_node_fnm() {
 ##### Node.js セットアップ（オフライン優先、fnm フォールバック） #####
 setup_node() {
     local tarball
-    # tarball 検索のみ if で判定（set -e が無効になっても安全）
-    if tarball="$(find_node_tarball)"; then
-        # 本体は直接呼び出し（set -e が有効な文脈で実行）
+    if ! tarball="$(find_node_tarball)"; then
+        echo "Error: Node.js のオフラインアーカイブを検索できません。" >&2
+        exit 1
+    fi
+    if [ -n "$tarball" ]; then
         setup_node_offline "$tarball"
         return
     fi

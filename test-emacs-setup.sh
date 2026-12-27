@@ -1662,6 +1662,46 @@ fi
 echo ""
 echo "=== Node.js (--setup-node / --uninstall-node) ==="
 
+# 検索の失敗時は、候補を一部返した場合も tar や fnm を起動しない。
+assert_node_search() {
+    local result="$1" dir rc
+    dir="$(harness_mktemp)" || harness_fatal "一時ディレクトリを作成できません。"
+    mkdir -p "$dir/.local/downloads/node" || harness_fatal "検索先を作成できません。"
+    make_stub_bin "$dir" fnm curl tar
+    printf '#!/bin/bash\necho x86_64\n' > "$dir/uname"
+    cat > "$dir/find" <<'FINDSTUB'
+#!/bin/bash
+: > "$HOME/searched"
+case "$SEARCH_RESULT" in
+    empty) exit 0 ;;
+    partial) echo "$HOME/.local/downloads/node/node-v22.0.0-linux-x64.tar.xz" ;;
+esac
+exit 9
+FINDSTUB
+    chmod +x "$dir/uname" "$dir/find" || harness_fatal "検索スタブを作成できません。"
+    HOME="$dir" PATH="$dir:$PATH" SEARCH_RESULT="$result" "$SCRIPT" --setup-node \
+        >"$dir/out" 2>"$dir/err"
+    rc=$?
+    if [ ! -f "$dir/searched" ]; then
+        record_fail "オフライン検索に到達しなかった ($result)"
+    elif [ "$result" = empty ]; then
+        # fnm スタブは空の環境を返す。切り替えが行われたことを呼び出しで判定する。
+        if grep -q '^fnm env ' "$dir/calls.log"; then
+            record_pass "オフライン検索に成功し候補がなければ fnm へ切り替える"
+        else
+            record_fail "オフライン検索に成功しても fnm に切り替わらない"
+        fi
+    elif [ "$rc" -ne 0 ] && [ ! -e "$dir/calls.log" ] && grep -q '検索' "$dir/err"; then
+        record_pass "オフライン検索失敗時は導入を開始しない ($result)"
+    else
+        record_fail "オフライン検索の失敗を見逃した ($result)"
+    fi
+}
+
+assert_node_search error
+assert_node_search partial
+assert_node_search empty
+
 # オフライン導入を実 tarball で通しで検査する。
 # エントリ数を多くするのは意図的である。実装が tarball のトップレベル名を
 # head や sed q のような早期終了で読むと、set -o pipefail 下で tar が SIGPIPE
