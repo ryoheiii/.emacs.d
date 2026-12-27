@@ -6,15 +6,64 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'seq)
 
 (declare-function my-set-custom "early-init")
 (declare-function yas-global-mode "yasnippet")
 (declare-function yas--load-pending-jits "yasnippet")
 (declare-function yas--modes-to-activate "yasnippet")
+(declare-function yas--parse-template "yasnippet")
 (defvar yas-snippet-dirs)
+(defvar yas--creating-compiled-snippets)
 (defvar yas--scheduled-jit-loads)
 (defvar xref-show-xrefs-function)
+
+(defun my/yas--wsl-directory-p (dir)
+  "DIR が WSL の Windows ドライブ上にあるか判定する。"
+  (and (getenv "WSL_DISTRO_NAME")
+       (string-match-p "\\`/mnt/[a-z]/" (file-truename dir))))
+
+(defun my/yas--copy-mode (dir tmp)
+  "DIR を TMP へまとめて読み込む。原本での処理が必要なら nil を返す。"
+  (let ((process-environment (cons "TAR_OPTIONS" process-environment))
+        (coding-system-for-read 'no-conversion)
+        (coding-system-for-write 'no-conversion))
+    (with-temp-buffer
+      (set-buffer-multibyte nil)
+      (and (not (locate-dominating-file (file-name-directory dir) ".yas-make-groups"))
+           ;; DIR 自体のリンクはたどる。権限変更は使い捨てのコピーだけに適用する。
+           (equal 0 (call-process "tar" nil '(t nil) nil "-C" dir
+                                  "--mode=u+rwX,go-rwx" "-cf" "-" "."))
+           (equal 0 (call-process-region (point-min) (point-max) "tar" nil nil nil
+                                         "-C" tmp "-xf" "-"))
+           ;; リンク先や初期化コードの基準ディレクトリを変えない。
+           (not (seq-some (lambda (file)
+                            (or (file-symlink-p file)
+                                (string-prefix-p ".yas-setup" (file-name-nondirectory file))))
+                          (directory-files-recursively tmp "." t)))))))
+
+(defun my/yas--load-local (load-dir dir mode)
+  "WSL の個人スニペットだけ一時領域で解析し、編集先は原本に保つ。"
+  (if (not (and (not yas--creating-compiled-snippets)
+                (member (directory-file-name (file-name-directory dir)) yas-snippet-dirs)
+                (my/yas--wsl-directory-p dir)))
+      (funcall load-dir dir mode)
+    (let (tmp)
+      (unwind-protect
+          (if (not (condition-case nil
+                       (my/yas--copy-mode dir (setq tmp (make-temp-file "yas-" t)))
+                     (file-error nil)))
+              (funcall load-dir dir mode)
+            (let ((parse (symbol-function 'yas--parse-template)))
+              ;; yas-define-snippets の定義の第 7 要素が LOAD-FILE。
+              (cl-letf (((symbol-function 'yas--parse-template)
+                         (lambda (file)
+                           (let ((def (funcall parse file)))
+                             (setf (nth 6 def) (expand-file-name (file-relative-name file tmp) dir))
+                             def))))
+                (funcall load-dir tmp mode))))
+        (when tmp (delete-directory tmp t))))))
 
 ;; 起動時に開いた c++-ts-mode では親モードの読み込みが保留され、
 ;; 次のタグ移動で外部ドライブの全スニペットを同期走査することがある。
@@ -125,6 +174,7 @@ yasnippet は top-level dir 直下のディレクトリ名をメジャーモー�
   (setq yas-snippet-dirs (my/yas-resolve-snippet-dirs yas-snippet-dirs))
   (cond
    (yas-snippet-dirs
+    (advice-add 'yas--load-directory-2 :around #'my/yas--load-local)
     (advice-add 'yas--load-pending-jits :before-until #'my/yas--defer-tag-jump)
     (advice-add 'yas--get-snippet-tables :before #'my/yas--ensure-cc)
     (yas-global-mode 1)
