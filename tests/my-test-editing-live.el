@@ -363,7 +363,9 @@
       (should (buffer-narrowed-p))
       ;; Pandoc 未導入の環境でも同じ変換経路を検証する。
       (unless (executable-find "pandoc") (setq-local markdown-command "cat"))
-      (execute-kbd-macro (kbd "C-u C-c C-c e"))
+      (let ((marker (copy-marker (+ 2 (point-min)))))
+        (execute-kbd-macro (kbd "C-u C-c C-c e"))
+        (should (= (marker-position marker) (+ 2 (point-min)))))
       (should (equal (buffer-string) "日本語の本文\n"))
       (execute-kbd-macro (kbd "C-x n w"))
       (should (equal (buffer-string) text))
