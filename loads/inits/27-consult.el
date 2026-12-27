@@ -70,9 +70,14 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
   ;; consult-ripgrep は .gitignore を尊重する。ignore されたファイルも
   ;; 検索したいときは C-c g の生 grep を使う
   (defun my/consult-ripgrep-or-grep (&optional dir initial)
-    "rg があれば consult-ripgrep、なければ consult-grep."
+    "検索先で rg が使えれば consult-ripgrep、なければ consult-grep を使う。"
     (interactive "P")
-    (if (executable-find "rg")
+    ;; DIR がディレクトリ名のときだけ、実行環境の判定にもその場所を使う。
+    ;; prefix 引数やファイル一覧は Consult へそのまま渡す。
+    (if (let ((default-directory (if (stringp dir)
+                                     (file-name-as-directory (expand-file-name dir))
+                                   default-directory)))
+          (executable-find "rg" t))
         (consult-ripgrep dir initial)
       (consult-grep dir initial))))
 
