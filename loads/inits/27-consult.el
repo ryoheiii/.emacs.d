@@ -87,7 +87,20 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
 ;;; consult-yasnippet - スニペットを補完一覧から選んで挿入
 (use-package consult-yasnippet
   :straight t
-  :bind ("C-c y" . consult-yasnippet))
+  :bind ("C-c y" . consult-yasnippet)
+  :config
+  (defun my/consult-yasnippet-preview (read-template &rest args)
+    "候補選択中の挿入・削除で本文が元に戻った場合だけ変更印を戻す。"
+    (let ((buf (current-buffer))
+          (before (unless (buffer-modified-p) (buffer-hash))))
+      (unwind-protect
+          (apply read-template args)
+        (when (and before (buffer-live-p buf))
+          (with-current-buffer buf
+            (when (and (buffer-modified-p) (equal before (buffer-hash)))
+              (set-buffer-modified-p nil)))))))
+  ;; RET での実際の展開は候補選択の後に行われる。
+  (advice-add 'consult-yasnippet--read-template :around #'my/consult-yasnippet-preview))
 
 ;;; Embark - ミニバッファアクション
 (use-package embark
