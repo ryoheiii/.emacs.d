@@ -124,7 +124,7 @@ irony 本体の `irony--locate-server-executable' と同じ探索経路を使う
     (advice-add 'irony-completion-at-point :around #'my/safe-irony-completion-at-point)))
 
 ;;;; Yasnippet Snippets - 追加スニペット集
-;; yasnippet の :config 内で宣言すると straight の登録とビルドが :defer 1 まで遅れ、
+;; yasnippet の :config 内で宣言すると straight の登録とビルドが遅れ、
 ;; フレーム表示後に同期処理が走って入力がブロックされる。トップレベルへ出して起動中に済ませる。
 ;; ロード自体は :after で yasnippet に追随させる。yasnippet-snippets.el は冒頭で
 ;; yasnippet を require するため、無条件ロードにすると yasnippet の遅延が壊れる
@@ -139,8 +139,9 @@ irony 本体の `irony--locate-server-executable' と同じ探索経路を使う
 
 (use-package yasnippet
   :straight t
-  :defer 1
-  :hook (yas-after-reload . my/yas-defer-open-cc)
+  :defer 0.3
+  :hook (((c-mode c++-mode c-ts-mode c++-ts-mode) . my/yas-prefetch-cc)
+         (yas-after-reload . my/yas-defer-open-cc))
   :custom
   (yas-prompt-functions '(yas-completing-read-prompt yas-no-prompt)) ; スニペット選択は completing-read (vertico) を使用
   :init
