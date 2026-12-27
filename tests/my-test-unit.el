@@ -239,6 +239,25 @@
           (should (equal (my-test-unit--read root "external/history") "keep")))
       (delete-directory root t))))
 
+(ert-deftest my-test-unit-runtime-migration-linked-parents ()
+  "移行元と移行先の親にリンクがあれば参照先を変更しない。"
+  :tags '(:unit)
+  (skip-unless (not (eq system-type 'windows-nt)))
+  (let ((root (make-temp-file "my-storage-parent-" t)))
+    (unwind-protect
+        (progn
+          (my-test-unit--write root "external/url/cache/page" "keep")
+          (make-directory (expand-file-name "var" root))
+          (make-symbolic-link "../external" (expand-file-name "var/state" root))
+          (my/runtime-migrate-layout root)
+          (should (equal (my-test-unit--read root "external/url/cache/page") "keep"))
+          (should-not (file-exists-p (expand-file-name "var/cache/url" root)))
+          (my-test-unit--write root "projects.eld" "history")
+          (should-error (my/runtime-migrate-layout root))
+          (should (equal (my-test-unit--read root "projects.eld") "history"))
+          (should-not (file-exists-p (expand-file-name "external/projects.eld" root))))
+      (delete-directory root t))))
+
 (ert-deftest my-test-unit-runtime-preserves-unrelated-cache ()
   "未知のキャッシュと .cache のリンク先は移動・削除しない。"
   :tags '(:unit)

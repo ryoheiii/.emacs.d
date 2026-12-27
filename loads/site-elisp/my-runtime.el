@@ -27,6 +27,13 @@
       (error "保存先の移行: 同名ファイルを上書きできません: %s → %s"
              source destination)))))
 
+(defun my/runtime--linked-parent-p (root relative)
+  "ROOT から RELATIVE の親までにシンボリックリンクがあれば non-nil。"
+  (catch 'linked
+    (dolist (part (butlast (split-string relative "/")))
+      (setq root (expand-file-name part root))
+      (when (file-symlink-p root) (throw 'linked t)))))
+
 (defun my/runtime-migrate-layout (root)
   "ROOT 配下の旧保存先を var の用途別ディレクトリへ移す。
 旧 Emacs を終了してから新しい設定を起動する。ファイルの内容は変更しない。
@@ -47,11 +54,16 @@
                    (".cache/copilot" . "var/packages/copilot")
                    ("eln-cache" . "var/cache/legacy-eln-cache")
                    (".bench" . "var/cache/bench")))
-    ;; .cache 自体がリンクなら、その参照先には手を加えない。
-    (unless (and (equal (car entry) ".cache/copilot")
-                 (file-symlink-p (expand-file-name ".cache" root)))
-      (my/runtime--move (expand-file-name (car entry) root)
-                        (expand-file-name (cdr entry) root))))
+    ;; リンクの下のデータは移行元とみなさない。移行先がリンク経由なら
+    ;; 元データがある場合だけ停止し、新旧の履歴が分かれるのを防ぐ。
+    (let ((source (expand-file-name (car entry) root))
+          (destination (expand-file-name (cdr entry) root)))
+      (when (and (or (file-exists-p source) (file-symlink-p source))
+                 (not (my/runtime--linked-parent-p root (car entry))))
+        (when (my/runtime--linked-parent-p root (cdr entry))
+          (error "保存先の移行: 親のリンクを確認してください: %s → %s"
+                 source destination))
+        (my/runtime--move source destination))))
   ;; 不明なキャッシュや、利用者が張ったリンクは残す。
   (let ((old-cache (expand-file-name ".cache" root)))
     (when (and (file-directory-p old-cache)
