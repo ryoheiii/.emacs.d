@@ -54,11 +54,17 @@
     ("移動先へ進む" . xref-go-forward))
   "C/C++ バッファで追加する操作。")
 
+(defconst my/key-guide--description-table
+  (let ((table (make-hash-table :test #'eq :size (length my/key-guide--extra-descriptions))))
+    (dolist (entry my/key-guide--extra-descriptions table)
+      (puthash (cdr entry) (car entry) table)))
+  "補完やヘルプの各行で追加辞書を走査しないようにするコマンド別の索引。")
+
 (defun my/key-guide-description (command)
   "COMMAND の日本語の説明を返す。未登録の操作なら nil。"
   (or (car (rassq command my/key-guide-commands))
       (car (rassq command my/key-guide--cpp-commands))
-      (car (rassq command my/key-guide--extra-descriptions))))
+      (gethash command my/key-guide--description-table)))
 
 (defun my/key-guide-annotate-command (candidate)
   "M-x の CANDIDATE に、キーと日本語の説明を添える。"
