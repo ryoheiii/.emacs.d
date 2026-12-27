@@ -7,6 +7,7 @@
 ;; 遅延ロード先とプラットフォーム固有定義をコンパイラへ伝える。
 (declare-function migemo-get-pattern "migemo")
 (declare-function consult--async-p "consult" (fun))
+(defvar yas-indent-line)
 
 (defvar-local my/corfu-saved-styles nil
   "Corfu 有効化前の (バッファ固有の設定か . 補完スタイル)。")
@@ -92,6 +93,9 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
     "候補選択中の挿入・削除で本文が元に戻った場合だけ変更印を戻す。"
     (let* ((buf (current-buffer))
            (before (unless (buffer-modified-p) (buffer-hash)))
+           ;; 行頭まで書き換えるモードの字下げは確定後だけ使う。
+           (yas-indent-line 'fixed)
+           (indent-line-function #'ignore)
            ;; フォーカス喪失時も、プレビュー中のバッファだけ自動保存から除く。
            (predicate auto-save-visited-predicate)
            (auto-save-visited-predicate
