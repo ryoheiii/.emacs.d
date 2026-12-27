@@ -147,13 +147,22 @@ ORIG は eglot-imenu、ARGS はその引数。公開契約の返り値は alist 
                (executable-find "clangd")
                (my/eglot-cc-project-p))
       (eglot-ensure)))
+  (defvar-local my/eglot-inlay-saved-capabilities nil
+    "ヒント表示のために変更した元の無視リスト。既定値を使っていた場合は default。")
+  (defun my/eglot-inlay-restore-capabilities ()
+    "ヒント表示のために変更した設定だけを戻す。"
+    (when-let* ((saved my/eglot-inlay-saved-capabilities))
+      (if (eq saved 'default)
+          (kill-local-variable 'eglot-ignored-server-capabilities)
+        (setq-local eglot-ignored-server-capabilities saved))
+      (setq my/eglot-inlay-saved-capabilities nil)))
   (defun my/eglot-inlay-hints-toggle ()
     "現在のバッファで eglot の inlay hints (引数名・推論型のヒント) を切り替える.
 既定は `eglot-ignored-server-capabilities' の :inlayHintProvider で常時 OFF。
 ON にするときはバッファローカルに :inlayHintProvider を外してから
 `eglot-inlay-hints-mode' を有効化する (`eglot-server-capable' は同変数を memq で
-見るためローカル値が効く)。OFF ではローカル値を捨てて既定へ戻す。
-ローカル値は ON の間だけ残るため、`eglot-reconnect' 後の自動有効化
+見るためローカル値が効く)。OFF または有効化失敗時に元の設定へ戻す。
+表示中はローカル値を保つため、`eglot-reconnect' 後の自動有効化
 (`eglot--maybe-activate-editing-mode') でも ON が維持される。
 eglot 未管理のバッファでは `user-error'。"
     (interactive)
@@ -162,16 +171,25 @@ eglot 未管理のバッファでは `user-error'。"
     (if eglot-inlay-hints-mode
         (progn
           (eglot-inlay-hints-mode -1)
-          (kill-local-variable 'eglot-ignored-server-capabilities)
+          (my/eglot-inlay-restore-capabilities)
           (message "引数名・型のヒントを非表示にしました"))
-      (setq-local eglot-ignored-server-capabilities
-                  (remq :inlayHintProvider eglot-ignored-server-capabilities))
-      (eglot-inlay-hints-mode 1)
-      ;; 非対応サーバーではモードが自分を切る (eglot-inlay-hints-mode の定義を参照)
-      (if eglot-inlay-hints-mode
-          (message "引数名・型のヒントを表示しました")
-        (kill-local-variable 'eglot-ignored-server-capabilities)
-        (user-error "サーバーが inlay hints に対応していません"))))
+      (when (memq :inlayHintProvider eglot-ignored-server-capabilities)
+        (setq my/eglot-inlay-saved-capabilities
+              (if (local-variable-p 'eglot-ignored-server-capabilities)
+                  eglot-ignored-server-capabilities
+                'default))
+        (setq-local eglot-ignored-server-capabilities
+                    (remq :inlayHintProvider eglot-ignored-server-capabilities)))
+      (let (enabled)
+        (unwind-protect
+            (progn
+              (eglot-inlay-hints-mode 1)
+              ;; 非対応サーバーではモードが自分を切る。
+              (unless eglot-inlay-hints-mode
+                (user-error "サーバーが inlay hints に対応していません"))
+              (setq enabled t)
+              (message "引数名・型のヒントを表示しました"))
+          (unless enabled (my/eglot-inlay-restore-capabilities))))))
   ;; eglot 管理バッファでは irony を止める (CAPF 競合防止)。
   ;; eglot-ensure は post-command-hook で遅延接続するため、モードフックでの判定は不可
   (defun my/eglot-cc-suppress-irony ()

@@ -84,27 +84,12 @@ case ラベル・三項演算子・スコープ解決演算子では改行しな
         'after))))
 
 ;;; 自動改行後の整形
-(defconst my/c-ts-close-brace-followers-regexp
-  "\\`[ \t]*\\(;\\|,\\|else\\|while\\|catch\\)\\'"
-  "`}' の直後の改行を取り消す語。
-google-c-style の (defun-close-semi list-close-comma brace-else-brace
-brace-elseif-brace brace-catch-brace) に対応する。
-`;' と `,' は `}' へ直付けし、語の場合は空白 1 個を挟む。
-`scope-operator' は `my/c-ts-pre-layout-fixups' の別枝で扱う。")
-
-(defun my/c-ts--previous-code-char-p (char)
-  "行頭のトークンの直前（空白と改行を飛ばす）が CHAR なら non-nil."
-  (save-excursion
-    (back-to-indentation)
+(defun my/c-ts--join-to-previous (char sep)
+  "現在位置の直前の非空白文字がコード中の CHAR なら間を SEP に置き換える。"
+  (let ((token (point)))
     (skip-chars-backward " \t\n")
-    (eq (char-before) char)))
-
-(defun my/c-ts--join-to-previous (sep)
-  "行頭のトークンを直前の非空白文字へ SEP で繋ぐ（間の空白と改行を畳む）."
-  (let ((token (save-excursion (back-to-indentation) (point))))
-    (save-excursion
-      (goto-char token)
-      (skip-chars-backward " \t\n")
+    ;; 行コメント末尾の括弧などに結合すると、次の文までコメントになる。
+    (when (and (eq (char-before) char) (not (my/c-ts-in-literal-p)))
       (delete-region (point) token)
       (insert sep))))
 
@@ -113,29 +98,23 @@ brace-elseif-brace brace-catch-brace) に対応する。
 `electric-layout'（深さ 40）と `electric-indent'（深さ 60）より先に走る必要がある。
 point の後ろに空白以外が残る行では何もしない。cc-mode の cleanup も行末でだけ
 働くため、既存行の途中や行頭へ挿入したときに前の行を巻き込まない。"
-  (unless (or current-prefix-arg
-              (my/c-ts-in-literal-p)
-              (my/c-ts-before-nonblank-p))
-    (let ((line (buffer-substring-no-properties (line-beginning-position) (point))))
-      (cond
-       ;; `}' の後ろへ入れた改行を、次行が `;' / `,' / else / while / catch なら取り消す
-       ((and (string-match my/c-ts-close-brace-followers-regexp line)
-             (my/c-ts--previous-code-char-p ?\}))
-        (my/c-ts--join-to-previous
-         (if (member (match-string 1 line) '(";" ",")) "" " ")))
-       ;; scope-operator 相当: アクセス指定子の改行で割れた `::' を繋ぎ直す
-       ;; （`public::X' のように `public' がマクロや名前空間の場合に起きる）
-       ((and (string-match-p "\\`[ \t]*:\\'" line)
-             (my/c-ts--previous-code-char-p ?:))
-        (my/c-ts--join-to-previous ""))
-       ;; empty-defun-braces 相当: `{' の直後の空行へ `}' を置いたら 1 行へ戻す
-       ((string-match-p "\\`[ \t]*}\\'" line)
-        (let ((brace (1- (point))))
-          (save-excursion
-            (goto-char brace)
-            (skip-chars-backward " \t\n")
-            (when (eq (char-before) ?\{)
-              (delete-region (point) brace)))))))))
+  ;; 全打鍵で行頭からの文字列をコピーせず、対象の語尾だけ行頭を調べる。
+  (when (and (not current-prefix-arg) (memq (char-before) '(?\; ?, ?e ?h ?: ?\})))
+    (save-excursion
+      (let ((end (point))
+            (case-fold-search nil))
+        (back-to-indentation)
+        (when (and (looking-at "\\(?:[;,:}]\\|else\\|while\\|catch\\)")
+                   (= (match-end 0) end)
+                   (not (my/c-ts-in-literal-p))
+                   (save-excursion (goto-char end) (not (my/c-ts-before-nonblank-p))))
+          (pcase (char-after)
+            ;; 割れたスコープ解決演算子と空の波括弧を繋ぎ直す。
+            (?: (my/c-ts--join-to-previous ?: ""))
+            (?\} (my/c-ts--join-to-previous ?\{ ""))
+            ;; セミコロンとカンマは直付け、キーワードは空白 1 個を挟む。
+            ((or ?\; ?,) (my/c-ts--join-to-previous ?\} ""))
+            (_ (my/c-ts--join-to-previous ?\} " "))))))))
 
 (defconst my/c-ts-electric-layout-rules
   '((?\{ . my/c-ts-layout-open-brace)

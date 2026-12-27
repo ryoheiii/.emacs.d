@@ -20,7 +20,8 @@ REPO_ROOT="${BENCH_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 PROBE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 EMACS="${EMACS:-emacs}"
 STRAIGHT_DIR="${STRAIGHT_DIR:-$REPO_ROOT/loads/straight}"
-BENCH_ROOT="$REPO_ROOT/var/cache/bench/$MODE"
+BENCH_SUBDIR="var/cache/bench/$MODE"
+BENCH_ROOT="$REPO_ROOT/$BENCH_SUBDIR"
 
 # 1 試行あたりの上限。超えたら無効試行として扱う。
 TRIAL_TIMEOUT="${TRIAL_TIMEOUT:-300}"
@@ -61,7 +62,9 @@ setup_bench_root() {
 
   git -C "$REPO_ROOT" checkout-index --all --prefix="$BENCH_ROOT/"
   if ! git -C "$REPO_ROOT" diff --quiet; then
-    git -C "$REPO_ROOT" diff --binary | git -C "$BENCH_ROOT" apply --whitespace=nowarn
+    # 作業ツリー内のサブディレクトリから apply すると対象外として差分が捨てられる。
+    git -C "$REPO_ROOT" diff --binary |
+      git -C "$REPO_ROOT" apply --directory="$BENCH_SUBDIR" --whitespace=nowarn
   fi
 
   # STRAIGHT_DIR のパッケージを使う（ベンチルート配下へ再クローンしない）。

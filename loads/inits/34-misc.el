@@ -58,12 +58,16 @@ FORMAT-FUNCTION と FULL-KEY による標準の翻訳・装飾・非表示を維
   (advice-add 'which-key--get-bindings :around #'my/which-key-with-keymap)
   (advice-add 'which-key--format-and-replace :around #'my/which-key-group-bindings)
   ;; コマンド名に対する表示の置換なので、モード側がキーを上書きしても誤案内しない。
-  (dolist (entry (append my/key-guide-commands my/key-guide--cpp-commands
-                        my/key-guide--extra-descriptions))
+  ;; 候補ごとに辞書の全規則を走査しないよう、完全一致の規則をまとめる。
+  (let* ((entries (append my/key-guide-commands my/key-guide--cpp-commands
+                          my/key-guide--extra-descriptions))
+         (names (mapcar (lambda (entry) (symbol-name (cdr entry))) entries))
+         (regexp (concat "\\`" (regexp-opt names) "\\'")))
     (add-to-list 'which-key-replacement-alist
-                 (cons (cons nil (concat "\\`" (regexp-quote (symbol-name (cdr entry)))
-                                         "\\'"))
-                       (cons nil (car entry)))))
+                 (cons (cons nil regexp)
+                       (lambda (binding)
+                         (cons (car binding)
+                               (my/key-guide-description (intern-soft (cdr binding))))))))
   (which-key-add-key-based-replacements "C-c h" "操作ヘルプ"))
 
 ;;; Free-keys - 未使用のキーバインドを表示

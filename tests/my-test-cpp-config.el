@@ -647,6 +647,13 @@ ERROR そのものの場合に限る。関数本体の中だけが壊れてい�
       (insert input)
       (my/c-ts-pre-layout-fixups)
       (should (equal (buffer-string) expected))))
+  ;; 前行のコメントに次の文を取り込まない。大文字の識別子もキーワードと区別する。
+  (dolist (input '("// }\nelse" "// }\n;" "// {\n    }" "// 注記:  \n\n  :" "}\nELSE"))
+    (with-temp-buffer
+      (c++-mode)
+      (insert input)
+      (my/c-ts-pre-layout-fixups)
+      (should (equal (buffer-string) input))))
   ;; point の後ろに空白以外が残る行では何もしない（cc-mode の cleanup と同じ）。
   ;; 既存行の途中や行頭へ挿入したときに、前の行を巻き込ませないため。
   (pcase-dolist (`(,before ,after)
@@ -714,6 +721,11 @@ helper の直接呼び出しでは electric-layout / electric-indent との連�
     (my-test-cpp-config--type ";")
     (should (equal (buffer-substring-no-properties (point-min) (point-max))
                    "foo; bar")))
+  (with-temp-buffer
+    (c++-ts-mode)
+    (insert "// }\n")
+    (my-test-cpp-config--type "else")
+    (should (equal (buffer-string) "// }\nelse")))
   ;; DEL が ts モードでも hungry delete へ解決されること
   (with-temp-buffer
     (c++-ts-mode)
@@ -1591,6 +1603,16 @@ TRAMP へ接続させないため `file-remote-p' だけを差し替える。"
               (insert "int first_symbol(void) { return 0; }\n"))
             (should (zerop (call-process "gtags" nil nil nil
                                          (directory-file-name db))))
+            ;; dir-locals 等でバッファにだけ DB の場所を設定した場合も、
+            ;; 所在確認・候補一覧・検索本体が同じ実 DB を使う。
+            (when (eq layout 'dbpath)
+              (with-temp-buffer
+                (setq-local process-environment (copy-sequence process-environment))
+                (setenv "GTAGSROOT" (directory-file-name src))
+                (setenv "GTAGSDBPATH" (directory-file-name db))
+                (should (equal (my/gtags--db-dir) db))
+                (should (equal (my/gtags--candidates "-d") '("first_symbol")))
+                (should (= (length (my/gtags--run "-d" "first_symbol")) 1))))
             (unless (eq layout 'plain)
               (setenv "GTAGSROOT" (directory-file-name src)))
             (when (eq layout 'dbpath)
@@ -2624,6 +2646,28 @@ NON-ESSENTIAL と BREADCRUMB は advice の適用条件を指定する。"
         (should-not (local-variable-p 'eglot-ignored-server-capabilities))))
     (should (equal (default-value 'eglot-ignored-server-capabilities) default))))
 
+(ert-deftest my-test-cpp-config-inlay-hints-local-settings ()
+  "表示を戻したときやサーバーが対応しないときもバッファ固有の設定を保つ。"
+  :tags '(:cpp-config)
+  (require 'eglot)
+  (dolist (settings '(nil (:hoverProvider) (:hoverProvider :inlayHintProvider)))
+    (dolist (supported '(t nil))
+      (with-temp-buffer
+        (setq-local eglot-ignored-server-capabilities settings)
+        (cl-letf (((symbol-function 'eglot-managed-p) (lambda () t))
+                  ((symbol-function 'eglot-server-capable) (lambda (&rest _) supported)))
+          (if supported
+              (progn
+                (my/eglot-inlay-hints-toggle)
+                (should eglot-inlay-hints-mode)
+                (should (equal eglot-ignored-server-capabilities
+                               (remq :inlayHintProvider settings)))
+                (my/eglot-inlay-hints-toggle))
+            (should-error (my/eglot-inlay-hints-toggle) :type 'user-error))
+          (should-not eglot-inlay-hints-mode)
+          (should (local-variable-p 'eglot-ignored-server-capabilities))
+          (should (equal eglot-ignored-server-capabilities settings)))))))
+
 ;;; 多数の LSP シンボルの位置変換
 (ert-deftest my-test-cpp-config-imenu-range-scan-is-linear ()
   "シンボルごとに先頭から走査し直さず、索引の位置を全件保持する。"
@@ -2812,6 +2856,75 @@ NON-ESSENTIAL と BREADCRUMB は advice の適用条件を指定する。"
           (should (equal warnings original-warnings))
           (should (= (length warnings) 1))))
       (should (equal-including-properties expected actual)))))
+
+;;; 関数内の名前変更
+
+(defun my-test-cpp-config--rename-modes ()
+  "cc-mode と、文法が使える C/C++ の ts モードを返す。"
+  (append '(c-mode c++-mode)
+          (when (my/treesit-cc-grammar-ready-p 'c) '(c-ts-mode))
+          (when (my/treesit-cc-grammar-ready-p 'cpp) '(c++-ts-mode))))
+
+(ert-deftest my-test-cpp-config-rename-outside-function ()
+  "関数外の名前を指定しても、前後の関数やクラス全体を置換しない。"
+  :tags '(:cpp-config)
+  (require 'symbol-overlay)
+  (dolist (mode (append (my-test-cpp-config--rename-modes) '(python-mode)))
+    (pcase-dolist (`(,source . ,occurrence)
+                   (if (eq mode 'python-mode)
+                       '(("def a():\n    token = 1\ntoken = 2\ndef b():\n    token = 3\n" . 2)
+                         ("class C:\n    token = 1\n    def b(self):\n        token = 2\n" . 1))
+                     '(("void a(){ int token; }\nint token;\nvoid b(){ int token; }\n" . 2)
+                       ("void a(){ int token; }\n// token\nvoid b(){ int token; }\n" . 2)
+                       ("struct S { int token; };\n" . 1))))
+      (with-temp-buffer
+        (insert source)
+        (funcall mode)
+        (goto-char (point-min))
+        (search-forward "token" nil nil occurrence)
+        (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "renamed")))
+          (should-error (my-symbol-overlay-rename-in-function) :type 'user-error))
+        (should (equal (buffer-string) source))))))
+
+(ert-deftest my-test-cpp-config-rename-one-function ()
+  "同一行の隣の関数やクラス内の別メソッドを置換しない。"
+  :tags '(:cpp-config)
+  (require 'symbol-overlay)
+  (dolist (mode (append (my-test-cpp-config--rename-modes) '(python-mode)))
+    (with-temp-buffer
+      (let ((template (pcase mode
+                        ('python-mode
+                         "class C:\n    def a(self, token): return token\n    def b(self, %s): return %s")
+                        ((or 'c++-mode 'c++-ts-mode)
+                         "struct S { void a(){ int token; } void b(){ int %s; %s++; } };\n")
+                        (_ "void a(){ int token; } void b(){ int %s; %s++; }\n"))))
+        (insert (format template "token" "token"))
+        (funcall mode)
+        (goto-char (point-min))
+        (search-forward "b(")
+        ;; Python では末尾に改行がないファイルの最後のシンボルも対象にする。
+        (search-forward "token" nil nil 2)
+        (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "new_name")))
+          (my-symbol-overlay-rename-in-function))
+        (should (equal (buffer-string) (format template "new_name" "new_name")))))))
+
+(ert-deftest my-test-cpp-config-rename-narrowed-function ()
+  "関数内の一部だけを表示中は、隠れている同名の変数を置換しない。"
+  :tags '(:cpp-config)
+  (require 'symbol-overlay)
+  (dolist (mode (my-test-cpp-config--rename-modes))
+    (with-temp-buffer
+      (insert "void f(){ int token; token++; token++; }\n")
+      (funcall mode)
+      (goto-char (point-min))
+      (search-forward "token++")
+      (narrow-to-region (match-beginning 0) (match-end 0))
+      (goto-char (point-min))
+      (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "new_name")))
+        (my-symbol-overlay-rename-in-function))
+      (should (equal (buffer-string) "new_name++"))
+      (widen)
+      (should (equal (buffer-string) "void f(){ int token; new_name++; token++; }\n")))))
 
 (provide 'my-test-cpp-config)
 ;;; my-test-cpp-config.el ends here

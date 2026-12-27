@@ -134,7 +134,7 @@ Copilot の Org 保存形式など、保存データの意味を持つ語や形�
 | `<f3>` | `symbol-overlay-put` | カーソル位置と同じ名前を強調表示する。同じ名前で再実行すると解除 |
 | `<f4>` | `symbol-overlay-remove-all` | ハイライトを全解除 |
 | `C-x C-a` | `my-symbol-overlay-rename-visible` | 現在のウィンドウに表示している範囲で、カーソル位置と同じ名前を置換 |
-| `C-x a` | `my-symbol-overlay-rename-in-function` | カーソルがある関数・メソッド内で同じ名前を置換（C/C++・Python。ほかのモードではバッファ全体） |
+| `C-x a` | `my-symbol-overlay-rename-in-function` | C/C++・Python では現在の関数・メソッド内で同じ名前を置換し、関数外では中止。ほかのモードでは編集可能範囲全体が対象 |
 | `C-x C-g` | `symbol-overlay-rename` | 現在のバッファ全体で、カーソル位置と同じ名前を置換 |
 
 ## 複数カーソル（`C-q`）
@@ -266,7 +266,7 @@ eglot（clangd）が接続しているバッファでは、コードの解析結
 
 mdh は未保存の変更を保存してから、Markdown と同じ場所へ同名の `.html` を出力する。
 ファイル未指定のバッファは先に保存する。TRAMP のファイルは従来の変換を使用する。
-mdh 自体が失敗した場合は `*mdh*` にログを表示する。必要なら `C-u C-c C-c e` で再実行する。
+mdh が失敗するか出力が空の場合は既存の HTML を保持し、 `*mdh*` にログを表示する。必要なら `C-u C-c C-c e` で再実行する。
 これらのキーは gfm-mode でも使用できる。
 
 markdown-mode では `M-p` / `M-n` がリンク間の移動になり、ウィンドウ移動の `M-p` は使えない。

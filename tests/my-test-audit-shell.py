@@ -800,6 +800,27 @@ class AuditShellTests(unittest.TestCase):
         self.assertEqual((external / 'keep').read_text(), 'keep')
         self.assertEqual((package / 'unknown-data').read_bytes(), b'unrecoverable')
 
+    def test_extract_keeps_eln_cache_under_linked_parents(self):
+        """現行・旧配置とも、親のリンクを越えてキャッシュを削除しない。"""
+        self.package_tree()
+        self.assertEqual(self.setup_cmd('--packing-package').returncode, 0)
+        for part in ('var', 'var/cache', 'var/package', 'var/packages'):
+            with self.subTest(part=part):
+                link = self.repo / part
+                external = self.root / 'external' / link.name
+                base = external / 'cache' if part == 'var' else external
+                marker = base / 'eln-cache/keep'
+                marker.parent.mkdir(parents=True)
+                marker.write_text('keep')
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(external)
+                result = self.setup_cmd('--extract-package')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(link.is_symlink())
+                link.unlink()
+                self.assertTrue(marker.is_file())
+                self.assertEqual(marker.read_text(), 'keep')
+
     def test_review_publication_failure_restores_all_old_outputs(self):
         prompt, reply, session = (self.root / name for name in ('prompt', 'reply', 'session'))
         prompt.write_text('review')
@@ -880,6 +901,8 @@ class AuditShellTests(unittest.TestCase):
         (fake / 'early-init.el').write_text(';;; -*- lexical-binding: t; -*-\n')
         self.assertEqual(self.run_cmd('git', 'init', '-q', str(fake)).returncode, 0)
         self.assertEqual(self.run_cmd('git', '-C', str(fake), 'add', '.').returncode, 0)
+        # 作業ツリー内での計測にも、未ステージの変更を反映する。
+        (fake / 'early-init.el').write_text(';;; 未ステージの変更\n')
         emacs = self.bin / 'fixture emacs'
         emacs.write_text('#!/bin/sh\nprintf "%s\\n" "$HOME" > "$HOME/observed-home"\n'
                          'printf "MY_BENCH t1_window_setup=0.1\\nMY_BENCH end\\n"\n')
@@ -893,6 +916,9 @@ class AuditShellTests(unittest.TestCase):
                 self.assertEqual(len((out / f'{mode}-manifest.tsv').read_text().splitlines()), 1)
                 bench = fake / 'var/cache/bench' / mode
                 self.assertEqual((bench / 'observed-home').read_text().strip(), str(bench))
+                if mode == 'now':
+                    self.assertEqual((bench / 'my-bench-early-init-real.el').read_text(),
+                                     (fake / 'early-init.el').read_text())
 
     def test_lockfile_checker_detects_drift_missing_and_unlocked(self):
         check = runpy.run_path(str(ROOT / 'tests/my-check-lockfile.py'))['check']

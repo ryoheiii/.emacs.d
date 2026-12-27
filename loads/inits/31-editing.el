@@ -10,6 +10,12 @@
 ;; 遅延ロード先とプラットフォーム固有定義をコンパイラへ伝える。
 (declare-function python-nav-end-of-defun "python")
 (declare-function python-nav-beginning-of-defun "python")
+(declare-function c-defun-name-and-limits "cc-cmds" (near))
+(declare-function c-syntactic-re-search-forward "cc-engine")
+(declare-function treesit-node-at "treesit")
+(declare-function treesit-parent-until "treesit")
+(declare-function treesit-node-start "treesit.c")
+(declare-function treesit-node-end "treesit.c")
 (declare-function symbol-overlay-get-symbol "symbol-overlay")
 (declare-function my/safe-irony-completion-at-point "31-editing")
 (declare-function my/gtags-guard-output-sentinel "my-gtags")
@@ -304,33 +310,52 @@ irony 本体の `irony--locate-server-executable' と同じ探索経路を使う
            (end (window-end)))
       (my/symbol-overlay-replace-region symbol new-name start end)))
 
+  (defun my/symbol-overlay-function-bounds ()
+    "現在位置を含む関数の範囲を返す。関数外なら nil を返す。
+関数単位の置換に対応していないモードでは、従来どおり編集可能範囲を返す。"
+    ;; 前後を別々に探すと、関数間の変数を選んだとき両隣の関数も巻き込む。
+    ;; 範囲の検出だけはバッファ全体で行い、編集時には元の narrowing を守る。
+    (save-excursion
+      (save-restriction
+        (cond
+         ;; ts モードは cc-mode の派生だが内部状態が無いため、先に振り分ける。
+         ;; 行頭に戻る beginning-of-defun では同じ行の別の関数も対象になる。
+         ((derived-mode-p 'c-ts-mode 'c++-ts-mode)
+          (widen)
+          (when-let* ((node (treesit-parent-until
+                             (treesit-node-at (point)) "\\`function_definition\\'" t)))
+            (cons (treesit-node-start node) (treesit-node-end node))))
+         ((derived-mode-p 'c-mode 'c++-mode 'objc-mode)
+          (widen)
+          (when-let* ((bounds (cdr (c-defun-name-and-limits nil))))
+            ;; cc-mode の defun には構造体定義なども含まれる。開き波括弧の前に
+            ;; 引数リストのない宣言では、構造体全体を置換しない。
+            (goto-char (car bounds))
+            (when (and (c-syntactic-re-search-forward "[({]" (cdr bounds) t)
+                       (eq (char-before) ?\())
+              bounds)))
+         ((derived-mode-p 'python-mode)
+          (widen)
+          (let ((pos (point)))
+            (end-of-line)
+            (when (and (python-nav-beginning-of-defun)
+                       (not (looking-at-p "[ \t]*class\\_>")))
+              (let ((start (point)))
+                (when (and (python-nav-end-of-defun)
+                           (or (< pos (point)) (eobp)))
+                  (cons start (point)))))))
+         (t (cons (point-min) (point-max)))))))
+
   ;; 現在の関数・メソッド内のシンボルをリネーム
   (defun my-symbol-overlay-rename-in-function ()
     "現在の関数・メソッド内で、カーソル位置のシンボルと同名の箇所を置換する。
 関数の境界を扱わないモードでは、現在の編集可能範囲全体を対象にする。"
     (interactive)
-    (let* ((symbol (symbol-overlay-get-symbol))
-           (new-name (read-string (format "「%s」の置換後の名前: " symbol)))
-           ;; ts モードは derived-mode-p 上は c-mode/c++-mode の派生だが cc-mode の
-           ;; 内部状態を持たない。c-beginning-of-defun が使えないため先に振り分け、
-           ;; treesit が設定する beginning-of-defun-function 経由の汎用関数を使う。
-           (start (cond
-                   ((derived-mode-p 'c-ts-mode 'c++-ts-mode)
-                    (save-excursion (beginning-of-defun) (point)))
-                   ((derived-mode-p 'c-mode 'c++-mode 'objc-mode)
-                    (save-excursion (c-beginning-of-defun) (point)))
-                   ((derived-mode-p 'python-mode)
-                    (save-excursion (python-nav-beginning-of-defun) (point)))
-                   (t (point-min)))) ;; その他のモードではファイル全体
-           (end (cond
-                 ((derived-mode-p 'c-ts-mode 'c++-ts-mode)
-                  (save-excursion (end-of-defun) (point)))
-                 ((derived-mode-p 'c-mode 'c++-mode 'objc-mode)
-                  (save-excursion (c-end-of-defun) (point)))
-                 ((derived-mode-p 'python-mode)
-                  (save-excursion (python-nav-end-of-defun) (point)))
-                 (t (point-max))))) ;; その他のモードではファイル全体
-      (my/symbol-overlay-replace-region symbol new-name start end))))
+    (let* ((bounds (or (my/symbol-overlay-function-bounds)
+                       (user-error "カーソル位置に関数定義がありません")))
+           (symbol (symbol-overlay-get-symbol))
+           (new-name (read-string (format "「%s」の置換後の名前: " symbol))))
+      (my/symbol-overlay-replace-region symbol new-name (car bounds) (cdr bounds)))))
 
 (provide '31-editing)
 ;;; 31-editing.el ends here

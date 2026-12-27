@@ -60,6 +60,27 @@
                       " --css " (shell-quote-argument my-markdown-css-file)
                       " --include-after-body " (shell-quote-argument my-markdown-js-file))))))
 
+(defun my/markdown-run-mdh (mdh source output log-buffer)
+  "MDH で SOURCE を変換し、成功時だけ OUTPUT を更新する。ログは LOG-BUFFER に残す。"
+  ;; シンボリックリンクを置き換えず、実際の出力先と同じ場所で変換する。
+  (let ((target (file-truename output)))
+    (when (or (file-equal-p source target)
+              (not (file-writable-p target))
+              (and (file-exists-p target) (not (file-regular-p target))))
+      (user-error "HTML の出力先を確認してください: %s" output))
+    (let ((temp (make-temp-file (expand-file-name ".mdh-" (file-name-directory target))
+                                nil ".html")))
+      (unwind-protect
+          (let ((status (process-file mdh nil log-buffer nil source "-o" temp)))
+            (unless (and (eq status 0) (file-regular-p temp)
+                         (> (file-attribute-size (file-attributes temp)) 0))
+              (display-buffer log-buffer)
+              (user-error "mdh の変換に失敗しました（%s）。*mdh* を確認してください" status))
+            (set-file-modes temp (logand #o777 (or (file-modes target)
+                                                   (logand #o666 (default-file-modes)))))
+            (rename-file temp target t))
+        (when (file-exists-p temp) (delete-file temp))))))
+
 (defun my-markdown-export (&optional force-pandoc)
   "現在のファイルを mdh で HTML に変換する。
 未保存の変更は先に保存する。mdh がない場合や FORCE-PANDOC
@@ -85,10 +106,7 @@ mdh の実行失敗は *mdh* バッファに表示する。"
         (with-current-buffer log-buffer
           (let ((inhibit-read-only t)) (erase-buffer)))
         ;; シェルを介さず、空白や日本語を含むパスをそのまま引数で渡す。
-        (let ((status (process-file mdh nil log-buffer nil source "-o" output)))
-          (unless (and (eq status 0) (file-exists-p output))
-            (display-buffer log-buffer)
-            (user-error "mdh の変換に失敗しました（%s）。*mdh* を確認してください" status)))
+        (my/markdown-run-mdh mdh source output log-buffer)
         (when output-buffer
           (with-current-buffer output-buffer (revert-buffer t t)))
         (message "mdh: %s" output)

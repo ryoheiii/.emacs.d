@@ -17,6 +17,8 @@
 ;; 遅延ロード先とプラットフォーム固有定義をコンパイラへ伝える。
 (declare-function my/copilot--extend-jsonrpc-timeout "35-copilot")
 (defvar copilot-max-char)
+(defvar copilot-mode-map)
+(defvar jsonrpc-default-request-timeout)
 (defvar-local my/copilot-auto-enabled nil
   "設定フックによって Copilot を自動開始した場合に non-nil。")
 
@@ -104,7 +106,9 @@ copilot 本体をロードせずに判定するため、`copilot-server-executab
   ;; ビルドすると chep/copilot-chat.el と同名 feature (copilot-chat) が二重になる。
   ;; どちらがロードされるかは load-path 順に依存し、非互換な実装が選ばれ得るため
   ;; 同梱版を recipe から除外する（Chat は chep 版に一本化する）。
+  ;; Node.js がない環境ではこれらの依存も未導入なので、コンパイル時に先読みしない。
   (use-package copilot
+    :no-require t
     :straight (:host github :repo "copilot-emacs/copilot.el"
                      :files ("*.el" (:exclude "copilot-chat.el")))
     :hook ((prog-mode . my/copilot-maybe-enable)
@@ -200,6 +204,7 @@ prog-mode のバッファを開くたびにエラーになる。導入は M-x co
 ;;; チャット
 ;;;; request - copilot-chat の依存パッケージ
   (use-package request
+    :no-require t
     :straight t
     :defer t
     :custom
@@ -211,6 +216,7 @@ prog-mode のバッファを開くたびにエラーになる。導入は M-x co
   (make-directory (my-set-cache "copilot-chat/") t)
   (set-file-modes (my-set-cache "copilot-chat/") #o700)
   (use-package copilot-chat
+    :no-require t
     :straight (:host github :repo "chep/copilot-chat.el" :files ("*.el"))
     :commands (copilot-chat-display copilot-chat-transient
                copilot-chat-explain copilot-chat-review
