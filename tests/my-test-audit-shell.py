@@ -189,6 +189,63 @@ class AuditShellTests(unittest.TestCase):
         self.assertEqual(archive.read_bytes(), b'precious archive')
         self.assertEqual(sorted(p.name for p in self.repo.iterdir()), ['loads', 'package.tar.gz'])
 
+    def test_package_layout_checked_before_replacement(self):
+        """リンクだけのアーカイブや種類の違う必須項目で正常なデータを上書きしない。"""
+        original = self.package_tree()
+        for member, kind in (('repos', 'link'), ('versions/default.el', 'link'),
+                             ('repos', 'file'), ('versions/default.el', 'dir'),
+                             ('versions', 'link'), ('.', 'link')):
+            with self.subTest(member=member, kind=kind), tempfile.TemporaryDirectory() as home:
+                self.env['HOME'] = home
+                repo = Path(home) / '.emacs.d'
+                archive = repo / 'package.tar.gz'
+                tree = shutil.copytree(original, repo / 'loads/straight')
+                path = tree / member
+                saved = Path(home) / 'saved'
+                path.rename(saved)
+                if kind == 'link':
+                    path.symlink_to(original / member)
+                elif kind == 'file':
+                    path.write_text('invalid')
+                else:
+                    path.mkdir()
+
+                # tar へ直接渡す項目は、作成時にも実体が必要。
+                if member in ('repos', 'versions/default.el'):
+                    archive.write_bytes(b'previous archive')
+                    packed = self.setup_cmd('--packing-package')
+                    self.assertNotEqual(packed.returncode, 0)
+                    self.assertEqual(archive.read_bytes(), b'previous archive')
+
+                # 不正な構造を直接収録し、復元先には正常なツリーを戻しておく。
+                with tarfile.open(archive, 'w:gz') as tar:
+                    tar.add(tree, arcname='straight')
+                path.rename(Path(home) / 'invalid')
+                saved.rename(path)
+                (tree / 'local').write_text('keep')
+                result = self.setup_cmd('--extract-package')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual((tree / 'local').read_text(), 'keep')
+                self.assertFalse(tree.with_suffix('.bak').exists())
+                self.assertFalse(list(tree.parent.glob('.extract-*')))
+                self.assertEqual((original / 'repos/example/data').read_text(), 'old package')
+
+    def test_package_roundtrip_keeps_internal_link(self):
+        """作成元の親がリンクでも実体を収録し、パッケージ内の相対リンクは残す。"""
+        tree = self.package_tree()
+        versions = tree / 'versions'
+        versions.rename(self.root / 'versions')
+        versions.symlink_to(self.root / 'versions')
+        link = tree / 'repos/example/link'
+        link.symlink_to('data')
+        self.assertEqual(self.setup_cmd('--packing-package').returncode, 0)
+        link.unlink()
+        self.assertEqual(self.setup_cmd('--extract-package').returncode, 0)
+        self.assertFalse(versions.is_symlink())
+        self.assertTrue((versions / 'default.el').is_file())
+        self.assertEqual(os.readlink(link), 'data')
+        self.assertEqual(link.read_text(), 'old package')
+
     def test_extract_preserves_grammars_and_server(self):
         self.package_tree()
         for part in ('tree-sitter', 'copilot', 'eln-cache'):
