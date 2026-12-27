@@ -52,6 +52,23 @@
       (execute-kbd-macro (vconcat (kbd "C-x C-f C-a C-k") copy (kbd "RET")))
       (should (equal (buffer-string) "日本語の本文\nsecond line\n")))))
 
+(ert-deftest my-test-editing-live-patch-keeps-whitespace ()
+  "パッチの明示保存で変更行の末尾空白と空行の文脈記号を保つ。"
+  :tags '(:tty-live)
+  (my-test-editing-live--fixture
+    (let ((file (expand-file-name "sample.patch" directory))
+          (patch (concat "--- a/sample.txt\n+++ b/sample.txt\n"
+                         "@@ -1,3 +1,3 @@\n before\n-old  \n+new  \n \n")))
+      (write-region "before\nold  \n\n" nil "sample.txt" nil 'silent)
+      (find-file file)
+      (should (derived-mode-p 'diff-mode))
+      (insert patch)
+      (execute-kbd-macro (kbd "C-x C-s"))
+      (should-not (buffer-modified-p))
+      (should (equal (with-temp-buffer (insert-file-contents-literally file) (buffer-string))
+                     patch))
+      (should (zerop (call-process "git" nil nil nil "apply" "--check" file))))))
+
 (ert-deftest my-test-editing-live-region-replace-and-narrow ()
   "選択・コピー・切り取り・貼付け・置換・表示範囲の限定を実行する。"
   :tags '(:tty-live)
