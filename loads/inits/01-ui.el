@@ -34,9 +34,13 @@
            (not (nth 3 args))
            (not (memq this-command '(isearch-forward-thing-at-point
                                      isearch-forward-symbol-at-point))))
-      (let ((text (buffer-substring-no-properties (mark) (point))))
+      (let* ((start (region-beginning))
+             (end (region-end))
+             (text (buffer-substring-no-properties start end)))
         (deactivate-mark)
         (apply orig-fn args)
+        ;; 中止時の復帰位置を isearch が記録した後に、検索方向の端へ移る。
+        (goto-char (if isearch-forward end start))
         ;; 正規表現検索でも選択部分は文字どおりに検索する。
         (setq isearch-string (if isearch-regexp (regexp-quote text) text)
               isearch-message (mapconcat #'isearch-text-char-description isearch-string ""))
