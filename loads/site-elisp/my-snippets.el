@@ -21,8 +21,51 @@
 
 (defun my/yas--wsl-directory-p (dir)
   "DIR が WSL の Windows ドライブ上にあるか判定する。"
-  (and (getenv "WSL_DISTRO_NAME")
+  (and (or (getenv "WSL_DISTRO_NAME")
+           ;; 起動元から環境変数が渡らない場合もある。
+           (and (eq system-type 'gnu/linux)
+                (ignore-error file-error
+                  (with-temp-buffer
+                    (insert-file-contents-literally "/proc/sys/kernel/osrelease")
+                    (search-forward "microsoft" nil t)))))
        (string-match-p "\\`/mnt/[a-z]/" (file-truename dir))))
+
+(defvar my/yas--prefetch nil
+  "起動時に開いた C/C++ ファイル用の一括読み込みプロセス。")
+
+(defun my/yas--archive-command (dir)
+  "DIR 自体のリンクはたどり、権限変更はコピーだけに適用する。"
+  (list "tar" "-C" dir "--mode=u+rwX,go-rwx" "-cf" "-" "."))
+
+(defun my/yas-prefetch-cc ()
+  "外部ドライブの個人スニペットを、初回のファイル初期化と並行して読む。"
+  (when (and buffer-file-name (not my/yas--prefetch)
+             (not (featurep 'yasnippet)) (stringp (car yas-snippet-dirs)))
+    (let ((dir (expand-file-name (if (derived-mode-p 'c++-mode 'c++-ts-mode)
+                                     "c++-mode" "c-mode")
+                                 (car yas-snippet-dirs)))
+          (process-environment (cons "TAR_OPTIONS" process-environment)))
+      (condition-case nil
+          (when (and (my/yas--wsl-directory-p dir) (file-directory-p dir))
+            (setq my/yas--prefetch
+                  (make-process
+                   :name "yas-prefetch" :command (my/yas--archive-command dir)
+                   :connection-type 'pipe :coding 'no-conversion :noquery t
+                   :sentinel #'ignore
+                   :filter (lambda (proc bytes)
+                             (process-put proc 'chunks (cons bytes (process-get proc 'chunks)))))))
+        (file-error nil)))))
+
+(defun my/yas--insert-archive (dir)
+  "DIR の先読みがあれば使い、なければ原本を読む。"
+  (let ((cmd (my/yas--archive-command dir))
+        (proc my/yas--prefetch))
+    (if (not (and proc (equal cmd (process-command proc))))
+        (equal 0 (apply #'call-process (car cmd) nil '(t nil) nil (cdr cmd)))
+      (while (accept-process-output proc nil nil t))
+      (when (and (eq (process-status proc) 'exit) (zerop (process-exit-status proc)))
+        (mapc #'insert (reverse (process-get proc 'chunks)))
+        t))))
 
 (defun my/yas--copy-mode (dir tmp)
   "DIR を TMP へまとめて読み込む。原本での処理が必要なら nil を返す。"
@@ -32,9 +75,7 @@
     (with-temp-buffer
       (set-buffer-multibyte nil)
       (and (not (locate-dominating-file (file-name-directory dir) ".yas-make-groups"))
-           ;; DIR 自体のリンクはたどる。権限変更は使い捨てのコピーだけに適用する。
-           (equal 0 (call-process "tar" nil '(t nil) nil "-C" dir
-                                  "--mode=u+rwX,go-rwx" "-cf" "-" "."))
+           (my/yas--insert-archive dir)
            (equal 0 (call-process-region (point-min) (point-max) "tar" nil nil nil
                                          "-C" tmp "-xf" "-"))
            ;; リンク先や初期化コードの基準ディレクトリを変えない。
@@ -62,7 +103,12 @@
                            (let ((def (funcall parse file)))
                              (setf (nth 6 def) (expand-file-name (file-relative-name file tmp) dir))
                              def))))
-                (funcall load-dir tmp mode))))
+                (prog1 (funcall load-dir tmp mode)
+                  ;; 入力で中断したときだけ次の試行にも先読みを残す。
+                  (when (and my/yas--prefetch
+                             (equal (my/yas--archive-command dir)
+                                    (process-command my/yas--prefetch)))
+                    (setq my/yas--prefetch nil))))))
         (when tmp (delete-directory tmp t))))))
 
 ;; 起動時に開いた c++-ts-mode では親モードの読み込みが保留され、
@@ -99,7 +145,8 @@
                        (yas--modes-to-activate)))
     (unless my/yas--deferred
       (setq my/yas--deferred t)
-      (run-with-idle-timer 2 nil #'my/yas--idle-load (current-buffer)))
+      (run-with-idle-timer (if my/yas--prefetch 0.6 2) nil
+                           #'my/yas--idle-load (current-buffer)))
     t))
 
 (defun my/yas--defer-tag-jump ()
@@ -172,6 +219,11 @@ yasnippet は top-level dir 直下のディレクトリ名をメジャーモー�
                        :warning))
     (nreverse kept)))
 
+(defun my/yas--discard-prefetch (&rest _)
+  "初回の先読みを破棄する。"
+  (setq my/yas--prefetch nil)
+  (advice-remove 'yas-reload-all #'my/yas--discard-prefetch))
+
 (defun my/yas-setup ()
   "`yas-snippet-dirs' を解決済みの値へ確定し、可能なら `yas-global-mode' を有効にする。
 有効化した場合は non-nil を返す。
@@ -186,6 +238,10 @@ yasnippet は top-level dir 直下のディレクトリ名をメジャーモー�
     (advice-add 'yas--load-pending-jits :before-until #'my/yas--defer-tag-jump)
     (advice-add 'yas--get-snippet-tables :before #'my/yas--ensure-cc)
     (yas-global-mode 1)
+    ;; 入力による中断後も再利用する。明示的な再読み込みには残さない。
+    (when my/yas--prefetch
+      (advice-add 'yas-reload-all :before #'my/yas--discard-prefetch)
+      (run-at-time 5 nil #'my/yas--discard-prefetch))
     t)
    (t (display-warning
        'my-config

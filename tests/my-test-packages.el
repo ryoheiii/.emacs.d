@@ -60,6 +60,7 @@
   '(ggtags-mode                 ; C-t タグナビゲーション (ggtags-mode-map)
     my/eglot-cc-maybe-ensure    ; clangd と CDB または .clangd がある環境の自動起動
     my/irony-maybe-enable       ; 非 LSP 環境の補完フォールバック
+    my/yas-prefetch-cc          ; 初回の個人スニペット読み込み
     hs-minor-mode               ; コード折りたたみ
     smart-newline-mode          ; 改行時のインデント調整
     my/c-ts-mode-setup          ; C-c c = compile / indent-tabs-mode nil
