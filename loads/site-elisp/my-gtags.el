@@ -322,7 +322,7 @@ GTAGSROOT / GTAGSDBPATH / GTAGSLIBPATH の順。"
   ;; ファイル名には改行を含められるため、パスの区切りには NUL を使う。
   (if (equal flag "-P")
       (split-string (my/gtags--call "-c" flag "--print0" "--" "") "\0" t)
-    (split-string (my/gtags--call "-c" flag "--" "") "\n" t)))
+    (string-lines (my/gtags--call "-c" flag "--" "") t)))
 
 (defun my/gtags--fetch-candidates (flag dbdir env)
   "FLAG の名前を列挙し、DBDIR が列挙の前後で変わらなければ ENV と組で保持する."

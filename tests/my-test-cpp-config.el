@@ -1347,10 +1347,10 @@ Global、xref、候補取得、補完入力の呼び出しをそれぞれ *-call
                      (push args calls)
                      (insert (if (member "--print0" args)
                                  "sample\0memory_pool_allocate\0"
-                               "sample\nmemory_pool_allocate\n"))
+                               "sample\n\nmemory_pool_allocate"))
                      0)))
-          (should (equal (sort (my/gtags--candidates flag) #'string<)
-                         '("memory_pool_allocate" "sample"))))
+          (should (equal (my/gtags--candidates flag)
+                         '("sample" "memory_pool_allocate"))))
         (should (equal calls (list (if (equal flag "-P")
                                        '("-c" "-P" "--print0" "--" "")
                                      (list "-c" flag "--" "")))))))))
