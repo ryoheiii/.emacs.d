@@ -16,6 +16,7 @@
 (defvar eglot--outstanding-inlay-regions-timer)
 (declare-function my/eglot-imenu-cache-ranges "my-eglot-imenu" (orig symbols))
 (declare-function my/eglot-imenu-cached-range "my-eglot-imenu" (orig range &optional markers))
+(declare-function my/eglot-xref-match "my-eglot-imenu" (orig name uri range))
 (defvar imenu--index-alist)
 (defvar my/auto-save-visited-in-progress)
 
@@ -253,10 +254,14 @@ eglot 未管理のバッファでは `user-error'。"
     (advice-add 'jsonrpc-async-request :filter-args #'my/eglot-inlay-guard-response))
   (unless (advice-member-p #'my/eglot-imenu-keep-index 'eglot-imenu)
     (advice-add 'eglot-imenu :around #'my/eglot-imenu-keep-index))
-  ;; 大きな関数索引の行走査を共有する。内部変換が無い版は通常経路を保つ。
+  ;; 大きな関数索引と参照一覧の行走査を共有する。内部変換が無い版は通常経路を保つ。
   (when (and (fboundp 'eglot--imenu-DocumentSymbol)
              (fboundp 'eglot-range-region))
     (require 'my-eglot-imenu)
+    (when (and (fboundp 'eglot--xref-make-match)
+               (hash-table-p (bound-and-true-p eglot--servers-by-xrefed-file))
+               (hash-table-p (bound-and-true-p eglot--temp-location-buffers)))
+      (advice-add 'eglot--xref-make-match :around #'my/eglot-xref-match))
     (advice-add 'eglot--imenu-DocumentSymbol :around #'my/eglot-imenu-cache-ranges)
     (advice-add 'eglot-range-region :around #'my/eglot-imenu-cached-range))
   ;; clangd 起動引数 (Doom :lang cc 準拠)。--header-insertion=never は補完確定時の

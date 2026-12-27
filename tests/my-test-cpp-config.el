@@ -2005,6 +2005,40 @@ CODE が nil ならタイムアウトと同じく code 無しにする。"
                     (and code (list (cons 'jsonrpc-error-code code)))
                     (list (cons 'jsonrpc-error-message message))))))
 
+(ert-deftest my-test-cpp-config-xref-reuses-line-start ()
+  "未訪問ファイルの行頭を再利用し、編集後も強調表示と位置を Eglot に揃える。"
+  :tags '(:cpp-config)
+  (my-test-cpp-config--with-lsp-stubs t nil
+    (with-temp-buffer
+      (let ((eglot--temp-location-buffers (make-hash-table :test #'equal))
+            (resolve (symbol-function 'eglot-uri-to-path))
+            (calls 0))
+        (puthash uri (current-buffer) eglot--temp-location-buffers)
+        (dotimes (_ 100) (insert "日本😀name\n"))
+        (insert "last")
+        (dolist (encoding '(eglot-move-to-utf-8-linepos eglot-move-to-utf-16-linepos
+                            eglot-move-to-utf-32-linepos))
+          (let ((eglot-move-to-linepos-function encoding))
+            (dolist (line '(97 98 99 99 3 150 98))
+              (let* ((range (plist-get (my-test-cpp-config--lsp-item "name" line 8)
+                                       :selectionRange))
+                     ;; 独自の列変換関数は Eglot 本来の経路を通す。
+                     (expected (let ((eglot-move-to-linepos-function
+                                      (lambda (n) (funcall encoding n))))
+                                 (eglot--xref-make-match "name" uri range))))
+                (cl-letf (((symbol-function 'eglot-uri-to-path)
+                           (lambda (u) (cl-incf calls) (funcall resolve u))))
+                  (should (equal-including-properties
+                           expected (eglot--xref-make-match "name" uri range)))))))
+          (goto-char (point-min))
+          (insert "new\n"))
+        (should (< calls 10))
+        ;; 別のプロジェクトから同じファイルへ飛ぶときは、サーバー登録を更新する。
+        (puthash file 'other eglot--servers-by-xrefed-file)
+        (eglot--xref-make-match "name" uri '(:start (:line 10 :character 4)
+                                            :end (:line 10 :character 8)))
+        (should (eq (gethash file eglot--servers-by-xrefed-file) 'server))))))
+
 (ert-deftest my-test-cpp-config-lsp-callers ()
   "呼び出し元は incomingCalls の fromRanges を呼び出し箇所ごとに 1 件ずつ表示する."
   :tags '(:cpp-config)
