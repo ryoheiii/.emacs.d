@@ -134,7 +134,7 @@ Copilot の Org 保存形式など、保存データの意味を持つ語や形�
 | `<f3>` | `symbol-overlay-put` | カーソル位置と同じ名前を強調表示する。同じ名前で再実行すると解除 |
 | `<f4>` | `symbol-overlay-remove-all` | ハイライトを全解除 |
 | `C-x C-a` | `my-symbol-overlay-rename-visible` | 現在のウィンドウに表示している範囲で、カーソル位置と同じ名前を置換 |
-| `C-x a` | `my-symbol-overlay-rename-in-function` | カーソルがある関数・メソッド内で同じ名前を置換（C/C++・Python。ほかのモードではバッファ全体） |
+| `C-x a` | `my-symbol-overlay-rename-in-function` | C/C++・Python では現在の関数・メソッド内で同じ名前を置換し、関数外では中止。ほかのモードでは編集可能範囲全体が対象 |
 | `C-x C-g` | `symbol-overlay-rename` | 現在のバッファ全体で、カーソル位置と同じ名前を置換 |
 
 ## 複数カーソル（`C-q`）

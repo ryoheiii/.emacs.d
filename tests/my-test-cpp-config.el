@@ -2847,5 +2847,73 @@ NON-ESSENTIAL と BREADCRUMB は advice の適用条件を指定する。"
           (should (= (length warnings) 1))))
       (should (equal-including-properties expected actual)))))
 
+;;; 関数内の名前変更
+
+(defun my-test-cpp-config--rename-modes ()
+  "cc-mode と、文法が使える C/C++ の ts モードを返す。"
+  (append '(c-mode c++-mode)
+          (when (my/treesit-cc-grammar-ready-p 'c) '(c-ts-mode))
+          (when (my/treesit-cc-grammar-ready-p 'cpp) '(c++-ts-mode))))
+
+(ert-deftest my-test-cpp-config-rename-outside-function ()
+  "関数外の名前を指定しても、前後の関数やクラス全体を置換しない。"
+  :tags '(:cpp-config)
+  (require 'symbol-overlay)
+  (dolist (mode (append (my-test-cpp-config--rename-modes) '(python-mode)))
+    (pcase-dolist (`(,source . ,occurrence)
+                   (if (eq mode 'python-mode)
+                       '(("def a():\n    token = 1\ntoken = 2\ndef b():\n    token = 3\n" . 2)
+                         ("class C:\n    token = 1\n    def b(self):\n        token = 2\n" . 1))
+                     '(("void a(){ int token; }\nint token;\nvoid b(){ int token; }\n" . 2)
+                       ("struct S { int token; };\n" . 1))))
+      (with-temp-buffer
+        (insert source)
+        (funcall mode)
+        (goto-char (point-min))
+        (search-forward "token" nil nil occurrence)
+        (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "renamed")))
+          (should-error (my-symbol-overlay-rename-in-function) :type 'user-error))
+        (should (equal (buffer-string) source))))))
+
+(ert-deftest my-test-cpp-config-rename-one-function ()
+  "同一行の隣の関数やクラス内の別メソッドを置換しない。"
+  :tags '(:cpp-config)
+  (require 'symbol-overlay)
+  (dolist (mode (append (my-test-cpp-config--rename-modes) '(python-mode)))
+    (with-temp-buffer
+      (let ((template (pcase mode
+                        ('python-mode
+                         "class C:\n    def a(self, token): return token\n    def b(self, %s): return %s")
+                        ((or 'c++-mode 'c++-ts-mode)
+                         "struct S { void a(){ int token; } void b(){ int %s; %s++; } };\n")
+                        (_ "void a(){ int token; } void b(){ int %s; %s++; }\n"))))
+        (insert (format template "token" "token"))
+        (funcall mode)
+        (goto-char (point-min))
+        (search-forward "b(")
+        ;; Python では末尾に改行がないファイルの最後のシンボルも対象にする。
+        (search-forward "token" nil nil 2)
+        (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "new_name")))
+          (my-symbol-overlay-rename-in-function))
+        (should (equal (buffer-string) (format template "new_name" "new_name")))))))
+
+(ert-deftest my-test-cpp-config-rename-narrowed-function ()
+  "関数内の一部だけを表示中は、隠れている同名の変数を置換しない。"
+  :tags '(:cpp-config)
+  (require 'symbol-overlay)
+  (dolist (mode (my-test-cpp-config--rename-modes))
+    (with-temp-buffer
+      (insert "void f(){ int token; token++; token++; }\n")
+      (funcall mode)
+      (goto-char (point-min))
+      (search-forward "token++")
+      (narrow-to-region (match-beginning 0) (match-end 0))
+      (goto-char (point-min))
+      (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "new_name")))
+        (my-symbol-overlay-rename-in-function))
+      (should (equal (buffer-string) "new_name++"))
+      (widen)
+      (should (equal (buffer-string) "void f(){ int token; new_name++; token++; }\n")))))
+
 (provide 'my-test-cpp-config)
 ;;; my-test-cpp-config.el ends here
