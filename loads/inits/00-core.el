@@ -37,10 +37,9 @@
 
 ;; auto-save-visited-mode の idle 自動保存は save-some-buffers 経由で before-save-hook と
 ;; after-save-hook を走らせる。入力途中の末尾空白を消したり 30 秒ごとにモードラインを
-;; 光らせたりしないよう、タイマー経由の保存を識別するフラグを置く。束縛するのは
-;; 18-built-in-package.el の my/auto-save-visited-save-some-buffers。
+;; 光らせたりしないよう、フォーカス喪失を含むタイマー経由の保存を識別する。
 (defvar my/auto-save-visited-in-progress nil
-  "`auto-save-visited-mode' のタイマーによる保存中なら non-nil。")
+  "自動保存またはフォーカス喪失による保存中なら non-nil。")
 
 ;; 明示的な保存をモードラインの点滅で知らせる。
 (defvar my/mode-line-flash-timer nil
@@ -88,7 +87,8 @@ idle 自動保存では入力途中の末尾空白を消さないよう何もし
   (setq my/focus-change-timer nil)
   (let ((unfocused (not (seq-some #'frame-focus-state (frame-list)))))
     (when (and unfocused (not my/all-frames-unfocused-p))
-      (save-some-buffers "!")
+      (let ((my/auto-save-visited-in-progress t))
+        (save-some-buffers "!"))
       (garbage-collect))
     (setq my/all-frames-unfocused-p unfocused)))
 (defun my/after-focus-change ()

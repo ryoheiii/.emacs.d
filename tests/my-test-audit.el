@@ -925,7 +925,16 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
           (should (= (point) (point-max)))
           ;; タイマー経由の保存ではモードラインを光らせない（復元タイマーが立たない）
           (should-not my/mode-line-flash-timer)
+          ;; フォーカス喪失の自動保存でも入力中の空白を残す。
           (insert "\nint y = ")
+          (let ((my/all-frames-unfocused-p nil)
+                (my/focus-change-timer nil))
+            (cl-letf (((symbol-function 'frame-focus-state) (lambda (&optional _) nil)))
+              (my/handle-focus-change)))
+          (should-not (buffer-modified-p))
+          (should (equal (buffer-string) "int x = \nint y = "))
+          (should-not my/mode-line-flash-timer)
+          (insert " ")
           (save-buffer)
           (should (equal (buffer-string) "int x =\nint y ="))
           ;; 明示保存では従来どおり光らせる
