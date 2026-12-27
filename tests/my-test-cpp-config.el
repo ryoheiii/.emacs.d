@@ -2303,14 +2303,15 @@ jsonrpc-process-connection を実際に作り、要求層をスタブせずに�
               (should (seq-some (lambda (item)
                                   (string-match-p "int callee" (xref-item-summary item)))
                                 shown))
-              ;; inlay hints: ON で overlay が付き、OFF で消える
-              (my/eglot-inlay-hints-toggle)
-              (should eglot-inlay-hints-mode)
-              (jit-lock-fontify-now (point-min) (point-max))
-              (should (my-test-cpp-config--wait #'my-test-cpp-config--inlay-overlay-p 10))
-              (my/eglot-inlay-hints-toggle)
-              (should-not eglot-inlay-hints-mode)
-              (should-not (my-test-cpp-config--inlay-overlay-p))
+              ;; 編集・スクロールなしで同じ範囲のヒントが毎回戻ること。
+              (dotimes (_ 3)
+                (my/eglot-inlay-hints-toggle)
+                (should eglot-inlay-hints-mode)
+                (jit-lock-fontify-now (point-min) (point-max))
+                (should (my-test-cpp-config--wait #'my-test-cpp-config--inlay-overlay-p 10))
+                (my/eglot-inlay-hints-toggle)
+                (should-not eglot-inlay-hints-mode)
+                (should-not (my-test-cpp-config--inlay-overlay-p)))
               ;; breadcrumb: eglot-imenu の範囲付き index で関数名が出る
               (goto-char (point-min))
               (search-forward "return callee(y)")
@@ -2346,6 +2347,12 @@ jsonrpc-process-connection を実際に作り、要求層をスタブせずに�
     (should-not (seq-some (lambda (arg) (string-prefix-p "--limit-results" arg))
                           (cdr entry))))
   (should eglot-extend-to-xref))
+
+(ert-deftest my-test-cpp-config-eglot-stays-out-of-flymake ()
+  "Eglot が遅延ロードされても既定では Flymake を自動起動しない。"
+  :tags '(:cpp-config)
+  (require 'eglot)
+  (should (memq 'flymake eglot-stay-out-of)))
 
 (ert-deftest my-test-cpp-config-eglot-report-progress-disabled ()
   "表示に使わない eglot の進捗通知を要求しない。"
@@ -2707,6 +2714,39 @@ NON-ESSENTIAL と BREADCRUMB は advice の適用条件を指定する。"
         (should-not eglot-inlay-hints-mode)
         (should-not (local-variable-p 'eglot-ignored-server-capabilities))))
     (should (equal (default-value 'eglot-ignored-server-capabilities) default))))
+
+(ert-deftest my-test-cpp-config-inlay-hints-stale-response ()
+  "OFF 後や再度 ON にした後、以前の応答でヒントを描き直さない。"
+  :tags '(:cpp-config)
+  (require 'eglot)
+  (with-temp-buffer
+    (let (callback results)
+      (cl-letf (((symbol-function 'eglot-managed-p) (lambda () t))
+                ((symbol-function 'eglot-server-capable) (lambda (&rest _) t))
+                ((symbol-function 'jsonrpc--async-request-1)
+                 (lambda (_conn _method _params &rest options)
+                   (setq callback (plist-get options :success-fn)))))
+        (my/eglot-inlay-hints-toggle)
+        ;; 次の描画を予約した直後に OFF にしても送信を残さない。
+        (when (boundp 'eglot--outstanding-inlay-regions-timer)
+          (eglot--update-hints (point-min) (point-max))
+          (should (timerp eglot--outstanding-inlay-regions-timer)))
+        (jsonrpc-async-request nil :textDocument/inlayHint nil
+                               :success-fn (lambda (value) (push value results))
+                               :deferred 'eglot--update-hints-1)
+        (my/eglot-inlay-hints-toggle)
+        (funcall callback 'late)
+        (should-not results)
+        (should-not (bound-and-true-p eglot--outstanding-inlay-regions-timer))
+        (my/eglot-inlay-hints-toggle)
+        (funcall callback 'stale)
+        (should-not results)
+        (jsonrpc-async-request nil :textDocument/inlayHint nil
+                               :success-fn (lambda (value) (push value results))
+                               :deferred 'eglot--update-hints-1)
+        (with-temp-buffer (funcall callback 'current))
+        (my/eglot-inlay-hints-toggle)
+        (should (equal results '(current)))))))
 
 (ert-deftest my-test-cpp-config-inlay-hints-local-settings ()
   "表示を戻したときやサーバーが対応しないときもバッファ固有の設定を保つ。"

@@ -10,6 +10,10 @@
 (declare-function eglot--signal-textDocument/didChange "eglot")
 (defvar eglot-inlay-hints-mode)
 (defvar eglot-ignored-server-capabilities)
+(defvar eglot-stay-out-of nil)
+(defvar eglot--outstanding-inlay-hints-last-region)
+(defvar eglot--outstanding-inlay-hints-region)
+(defvar eglot--outstanding-inlay-regions-timer)
 (declare-function my/eglot-imenu-cache-ranges "my-eglot-imenu" (orig symbols))
 (declare-function my/eglot-imenu-cached-range "my-eglot-imenu" (orig range &optional markers))
 (defvar imenu--index-alist)
@@ -104,7 +108,8 @@
          (c++-mode    . my/eglot-cc-maybe-ensure)
          (c-ts-mode   . my/eglot-cc-maybe-ensure)
          (c++-ts-mode . my/eglot-cc-maybe-ensure)
-         (eglot-managed-mode . my/eglot-cc-suppress-irony))
+         (eglot-managed-mode . my/eglot-cc-suppress-irony)
+         (eglot-inlay-hints-mode . my/eglot-inlay-reset))
   ;; :hook から参照する関数は :preface で定義する (:init だと多重定義警告が出る)
   :preface
   (defun my/eglot-imenu-keep-index (orig &rest args)
@@ -147,6 +152,37 @@ ORIG は eglot-imenu、ARGS はその引数。公開契約の返り値は alist 
                (executable-find "clangd")
                (my/eglot-cc-project-p))
       (eglot-ensure)))
+  (defvar-local my/eglot-inlay-session nil
+    "現在のヒント表示を識別する値。非表示の間は nil。")
+  (defun my/eglot-inlay-reset ()
+    "ヒントの切り替え時に、前回の表示範囲と未実行の更新を破棄する。"
+    (setq my/eglot-inlay-session (and eglot-inlay-hints-mode (list t)))
+    ;; Emacs 31.1 では OFF で表示だけが消え、同じ範囲への再要求が省略される。
+    ;; 通常の描画中は Eglot の重複抑止を維持し、再描画は jit-lock に任せる。
+    (when (boundp 'eglot--outstanding-inlay-hints-last-region)
+      (setq-local eglot--outstanding-inlay-hints-last-region nil))
+    (when (bound-and-true-p eglot--outstanding-inlay-regions-timer)
+      (cancel-timer eglot--outstanding-inlay-regions-timer)
+      (setq-local eglot--outstanding-inlay-regions-timer nil))
+    (when (boundp 'eglot--outstanding-inlay-hints-region)
+      (setq-local eglot--outstanding-inlay-hints-region (cons nil nil))))
+  (defun my/eglot-inlay-guard-response (args)
+    "非同期要求 ARGS のうち Eglot の自動ヒントだけを送信時の表示に限定する。"
+    (if (and my/eglot-inlay-session
+             (eq (nth 1 args) :textDocument/inlayHint)
+             (eq (plist-get (nthcdr 3 args) :deferred) 'eglot--update-hints-1)
+             (plist-get (nthcdr 3 args) :success-fn))
+        (let* ((buffer (current-buffer))
+               (session my/eglot-inlay-session)
+               (options (copy-sequence (nthcdr 3 args)))
+               (success (plist-get options :success-fn)))
+          (plist-put options :success-fn
+                     (lambda (hints)
+                       (when (and (buffer-live-p buffer)
+                                  (eq session (buffer-local-value 'my/eglot-inlay-session buffer)))
+                         (funcall success hints))))
+          (nconc (take 3 args) options))
+      args))
   (defvar-local my/eglot-inlay-saved-capabilities nil
     "ヒント表示のために変更した元の無視リスト。既定値を使っていた場合は default。")
   (defun my/eglot-inlay-restore-capabilities ()
@@ -195,6 +231,10 @@ eglot 未管理のバッファでは `user-error'。"
   (defun my/eglot-cc-suppress-irony ()
     (when (and (eglot-managed-p) (bound-and-true-p irony-mode))
       (irony-mode -1)))
+  :init
+  ;; Emacs 31.1 の eglot-stay-out-of は defvar なので :custom では反映されない。
+  ;; 99-private.el から変更できるよう Eglot の遅延ロード前に設定する。
+  (add-to-list 'eglot-stay-out-of 'flymake)
   :custom
   (eglot-autoshutdown t)
   (eglot-events-buffer-config '(:size 0 :format full))
@@ -203,13 +243,14 @@ eglot 未管理のバッファでは `user-error'。"
   (eglot-report-progress nil)
   ;; inlay hints は既定 OFF。C-t l (my/eglot-inlay-hints-toggle) でバッファ単位に ON にできる
   (eglot-ignored-server-capabilities '(:inlayHintProvider :documentHighlightProvider))
-  (eglot-stay-out-of '(flymake))       ; 使用感維持。診断が欲しくなったらここから外す
   ;; xref で飛んだプロジェクト外のファイル (/usr/include など) も同じサーバーの管理下に
   ;; 入れ、移動先でも C-t の LSP 経路を使えるようにする。別プロジェクトのファイルへ
   ;; 飛んだときは新しいサーバーを立てず元のサーバーを使う
   (eglot-extend-to-xref t)
   (eldoc-echo-area-use-multiline-p nil)
   :config
+  (unless (advice-member-p #'my/eglot-inlay-guard-response 'jsonrpc-async-request)
+    (advice-add 'jsonrpc-async-request :filter-args #'my/eglot-inlay-guard-response))
   (unless (advice-member-p #'my/eglot-imenu-keep-index 'eglot-imenu)
     (advice-add 'eglot-imenu :around #'my/eglot-imenu-keep-index))
   ;; 大きな関数索引の行走査を共有する。内部変換が無い版は通常経路を保つ。

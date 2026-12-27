@@ -619,6 +619,46 @@ completing-read、Vertico、Consult、xref 履歴は実際の実装を使う。"
       (delete-directory directory t))))
 
 ;;; 読解補助 (breadcrumb / outline / inlay hints)
+(ert-deftest my-test-tty-live-inlay-hints-repeat ()
+  "実 clangd があれば、同じ表示範囲で引数名と型ヒントを何度も表示・非表示にする。"
+  :tags '(:tty-live)
+  (when (executable-find "clangd")
+    (require 'eglot)
+    (let* ((directory (make-temp-file "my-tty-inlay-" t))
+           (file (expand-file-name "sample.cpp" directory))
+           (source "int twice(int number) { return number * 2; }\nauto result = twice(21);\n")
+           (eglot-sync-connect 15)
+           buffer server)
+      (unwind-protect
+          (save-window-excursion
+            (write-region source nil file nil 'silent)
+            (setq buffer (find-file-noselect file))
+            (switch-to-buffer buffer)
+            (apply #'eglot (eglot--guess-contact))
+            (setq server (eglot-current-server))
+            (should (eglot-managed-p))
+            (should-not (bound-and-true-p flymake-mode))
+            (cl-labels ((hints ()
+                          (seq-filter (lambda (o) (overlay-get o 'eglot--inlay-hint))
+                                      (overlays-in (point-min) (point-max)))))
+              (dolist (key '("C-t C-l" "C-t C-l" "C-t l" "C-t C-l"))
+                (execute-kbd-macro (kbd key))
+                (should eglot-inlay-hints-mode)
+                (let ((deadline (+ (float-time) 5)))
+                  (while (and (not (hints)) (< (float-time) deadline))
+                    (redisplay t)
+                    (sit-for 0.05)))
+                (dolist (prop '(before-string after-string))
+                  (should (seq-some (lambda (o) (overlay-get o prop)) (hints))))
+                (execute-kbd-macro (kbd key))
+                (should-not eglot-inlay-hints-mode)
+                (should-not (hints))))
+            (should (equal (buffer-string) source))
+            (should-not (buffer-modified-p)))
+        (when server (eglot-shutdown server nil nil t))
+        (when (buffer-live-p buffer) (kill-buffer buffer))
+        (delete-directory directory t)))))
+
 ;; C バッファを実 tty で開き、header-line のパス表示と読解補助キーが有効なことを検査する。
 ;; TEST_TREESIT_DIR 未指定なら文法を複製しないため、通常は cc-mode になる。
 ;; 文法を指定して ts モードが選ばれた場合は、outline の有効化も検査する。
