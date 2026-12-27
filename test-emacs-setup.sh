@@ -1524,6 +1524,11 @@ echo "=== インストール後の検証 ==="
 make_install_stubs() {
     local dir="$1"
     make_wget_stub "$dir"
+    cat > "$dir/nproc" <<'NPROCSTUB'
+#!/bin/bash
+printf '%s\n' "${FAKE_NPROC_OUTPUT-3}"
+exit "${FAKE_NPROC_STATUS:-0}"
+NPROCSTUB
     cat > "$dir/tar" <<'TARSTUB'
 #!/bin/bash
 mkdir -p emacs
@@ -1534,6 +1539,7 @@ exit 0
 TARSTUB
     cat > "$dir/make" <<'MAKESTUB'
 #!/bin/bash
+printf '%s\n' "$*" >> "$HOME/.local/make-args" || exit 93
 if [ "$1" = install ]; then
     mkdir -p "$HOME/.local/bin"
     cat > "$HOME/.local/bin/emacs" <<'INNER'
@@ -1559,9 +1565,29 @@ INNER
 fi
 exit 0
 MAKESTUB
-    chmod +x "$dir/tar" "$dir/make"
-    assert_stubs_executable "$dir" wget tar make
+    chmod +x "$dir/tar" "$dir/make" "$dir/nproc"
+    assert_stubs_executable "$dir" wget tar make nproc
 }
+
+# 並列数を取得できなければ、ダウンロードもビルドも開始しない。
+assert_install_nproc_failure() {
+    local output="$1" status="$2" dir
+    dir="$(harness_mktemp)" || harness_fatal "一時ディレクトリを作成できません。"
+    make_install_stubs "$dir"
+    if HOME="$dir" PATH="$dir:$PATH" FAKE_NPROC_OUTPUT="$output" FAKE_NPROC_STATUS="$status" \
+        "$SCRIPT" --install 30.2 >/dev/null 2>"$dir/error"; then
+        record_fail "nproc の異常を見逃した (出力=$output、終了値=$status)"
+    elif [ ! -e "$dir/calls.log" ] && [ ! -e "$dir/.local" ] && grep -q nproc "$dir/error"; then
+        record_pass "nproc の異常で取得前に停止 (出力=$output、終了値=$status)"
+    else
+        record_fail "nproc の異常で取得前に停止できない (出力=$output、終了値=$status)"
+    fi
+}
+
+assert_install_nproc_failure 3 9
+assert_install_nproc_failure "" 0
+assert_install_nproc_failure 0 0
+assert_install_nproc_failure abc 0
 
 assert_install_verify() {
     local desc="$1" mode="$2" expected_exit="$3" expect_msg="$4"
@@ -1573,6 +1599,7 @@ assert_install_verify() {
         "$SCRIPT" --install 30.2 2>&1 >/dev/null)"
     rc=$?
     [ "$rc" -eq "$expected_exit" ] || problems="$problems exit=$rc(期待 $expected_exit)"
+    grep -Fxq -- '-j3' "$HOME/.local/make-args" || problems="$problems 並列数不一致"
     if [ -n "$expect_msg" ]; then
         echo "$err" | grep -q "$expect_msg" || problems="$problems 文言なし"
         [ -d "$HOME/.local/downloads/emacs" ] || problems="$problems ソース未保持"

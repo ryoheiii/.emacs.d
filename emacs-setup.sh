@@ -1042,6 +1042,13 @@ install_emacs() {
     validate_gui_toolkit "$GUI"
     [ -d "$EMACS_SRC_DIR" ] && { echo "Emacs is already installed. Run 'uninstall' first." >&2; exit 1; }
 
+    # 空の並列数で make -j を実行すると、同時ジョブ数が無制限になる。
+    local jobs
+    if ! jobs="$(nproc)" || [[ ! "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+        echo "Error: nproc から有効なビルド並列数を取得できません。" >&2
+        exit 1
+    fi
+
     echo "Installing Emacs $VERSION ..."
 
     # ソースコード取得
@@ -1085,7 +1092,7 @@ install_emacs() {
             ;;
     esac
     ./configure "${CONFIG_OPTS[@]}"
-    make -j"$(nproc)"
+    make -j"$jobs"
     make install
 
     verify_installed_emacs "$VERSION"
