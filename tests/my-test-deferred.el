@@ -122,6 +122,7 @@
 (ert-deftest my-test-deferred-copilot-menu-alignment-before-magit ()
   "Magit を開かなくても全角説明の列揃え設定が届くこと。"
   :tags '(:deferred)
+  (skip-unless (my/copilot-available-p))
   (should-not (featurep 'magit))
   (require 'copilot-chat-transient)
   (should transient-align-variable-pitch)
