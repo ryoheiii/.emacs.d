@@ -67,7 +67,8 @@
       (should-not (buffer-modified-p))
       (should (equal (with-temp-buffer (insert-file-contents-literally file) (buffer-string))
                      patch))
-      (should (zerop (call-process "git" nil nil nil "apply" "--check" file))))))
+      ;; 追加行の空白は検査対象なので、Git 側の空白ポリシーとは独立に適用を確認する。
+      (should (zerop (call-process "git" nil nil nil "apply" "--check" "--whitespace=nowarn" file))))))
 
 (ert-deftest my-test-editing-live-region-replace-and-narrow ()
   "選択・コピー・切り取り・貼付け・置換・表示範囲の限定を実行する。"
