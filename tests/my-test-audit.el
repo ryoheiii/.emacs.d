@@ -354,9 +354,21 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
 
 (ert-deftest my-test-audit-directory-completion-without-io ()
   :tags '(:audit)
-  (cl-letf (((symbol-function 'file-directory-p) (lambda (&rest _) (error "I/O禁止"))))
-    (should (equal (my/vertico-sort-directories-first '("a-file" "z-dir/" "b-dir/"))
-                   '("b-dir/" "z-dir/" "a-file")))))
+  (let* ((first (propertize "b-dir/" 'index 1))
+         (second (propertize "b-dir/" 'index 2))
+         (files (list "c-file" first "a-file" "z-dir/" second))
+         (original (copy-sequence files))
+         (directory-p (symbol-function 'directory-name-p))
+         (calls 0))
+    (cl-letf (((symbol-function 'file-directory-p) (lambda (&rest _) (error "I/O禁止")))
+              ((symbol-function 'directory-name-p)
+               (lambda (name) (cl-incf calls) (funcall directory-p name))))
+      (let ((sorted (my/vertico-sort-directories-first files)))
+        (should (equal sorted '("b-dir/" "b-dir/" "z-dir/" "a-file" "c-file")))
+        (should (eq (car sorted) first))
+        (should (eq (cadr sorted) second))
+        (should (equal files original))
+        (should (= calls (length files)))))))
 
 (ert-deftest my-test-audit-copy-format-and-clipboard ()
   :tags '(:audit)
@@ -919,6 +931,27 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
           (should (byte-compile-file
                    (expand-file-name "loads/inits/01-ui.el" user-emacs-directory))))
       (delete-directory root t))))
+
+(ert-deftest my-test-audit-literal-save-keeps-bytes ()
+  "無変換で開いたファイルは明示保存時も空白・改行を含めて保持する。"
+  :tags '(:audit)
+  (let ((file (make-temp-file "my-test-literal-"))
+        (bytes (unibyte-string 65 32 32 10 0 255 9 10 10))
+        buffer)
+    (unwind-protect
+        (progn
+          (with-current-buffer (setq buffer (find-file-noselect file nil t))
+            (should find-file-literally)
+            (insert bytes)
+            (save-buffer))
+          (with-temp-buffer
+            (set-buffer-multibyte nil)
+            (insert-file-contents-literally file)
+            (should (equal (buffer-string) bytes))))
+      (when (buffer-live-p buffer)
+        (with-current-buffer buffer (set-buffer-modified-p nil))
+        (kill-buffer buffer))
+      (delete-file file))))
 
 (ert-deftest my-test-audit-auto-save-visited-keeps-trailing-whitespace ()
   :tags '(:audit)

@@ -66,6 +66,38 @@
   :tags '(:unit)
   (should (file-directory-p my-backup-dir)))
 
+(ert-deftest my-test-unit-compression-in-spaced-directory ()
+  "一時ディレクトリの空白で圧縮の出力先が分割されず、本文を復元できる。"
+  :tags '(:unit)
+  (skip-unless (executable-find "gzip"))
+  (let* ((root (make-temp-file "my-compression-" t))
+         (temp (expand-file-name "tmp space/" root))
+         (file (expand-file-name "sample.txt.gz" root))
+         (body "日本語の本文\n"))
+    (unwind-protect
+        (with-temp-buffer
+          (let ((status
+                 (call-process
+                  (expand-file-name invocation-name invocation-directory)
+                  nil (current-buffer) nil "-Q" "--batch"
+                  "--eval" (prin1-to-string
+                            `(setq user-emacs-directory ,user-emacs-directory
+                                   my-straight-base-dir-override ,straight-base-dir
+                                   native-comp-jit-compilation nil
+                                   my-temp-dir ,temp))
+                  "-l" (my-set-emacs "early-init.el")
+                  "--eval" (prin1-to-string
+                            `(progn
+                               (with-temp-file ,file (insert ,body))
+                               (with-temp-buffer
+                                 (insert-file-contents ,file)
+                                 (unless (equal (buffer-string) ,body) (kill-emacs 2))))))))
+            (ert-info ((buffer-string))
+              (should (eql status 0))))
+          (should-not (file-exists-p (expand-file-name "tmp" root)))
+          (should (zerop (call-process "gzip" nil nil nil "-t" file))))
+      (delete-directory root t))))
+
 ;;; load-path キャッシュ
 ;; load-path-filter-cache-directory-files は regexp-opt を呼ぶ。regexp-opt を preload
 ;; するのは X 対応ビルドだけで、端末専用ビルド (CI の Emacs など) では autoload の load が

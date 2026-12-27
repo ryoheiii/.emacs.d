@@ -81,6 +81,17 @@
 ;; Emacs 内で作る一時ファイル。外部ツールの TMPDIR は変更しない。
 (setq temporary-file-directory (file-name-as-directory my-temp-dir))
 
+;; jka-compr はシェル経由のとき一時ファイル名を引用せずにリダイレクトする。
+;; 空白などの引用が必要な保存先だけ、圧縮コマンドを直接実行する。
+(defvar jka-compr-temp-name-template)
+(defvar jka-compr-use-shell)
+(with-eval-after-load 'jka-compr
+  (when (and (bound-and-true-p jka-compr-use-shell)
+             (bound-and-true-p jka-compr-temp-name-template)
+             (not (equal jka-compr-temp-name-template
+                         (shell-quote-argument jka-compr-temp-name-template))))
+    (setq jka-compr-use-shell nil)))
+
 ;;;; プロジェクト履歴と URL の保存先
 ;; 31.1 より前の projects が残っていれば、その履歴を引き続き使う。
 (setq project-list-file

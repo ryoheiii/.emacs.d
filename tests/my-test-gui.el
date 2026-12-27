@@ -173,6 +173,23 @@
             (should (equal (buffer-string) "alpha")))
         (corfu-quit)))))
 
+(ert-deftest my-test-gui-rename-skips-truncated-code ()
+  "横スクロール時もフリンジの内側に表示した名前だけを置換する。"
+  :tags '(:gui)
+  (save-window-excursion
+    (with-temp-buffer
+      (switch-to-buffer (current-buffer))
+      (setq-local truncate-lines t)
+      (let ((auto-hscroll-mode nil)
+            (padding (make-string (* 2 (window-width)) ?x)))
+        (insert "token        token " padding " token\nnext\n")
+        (goto-char 15)
+        (set-window-hscroll nil 10)
+        (redisplay t)
+        (should (= (window-hscroll) 10))
+        (execute-kbd-macro (kbd "C-x C-a renamed RET"))
+        (should (equal (buffer-string) (concat "token        renamed " padding " token\nnext\n")))))))
+
 (ert-deftest my-test-gui-clipboard ()
   :tags '(:gui)
   (gui-set-selection 'CLIPBOARD "日本語 clipboard fixture")
@@ -185,7 +202,7 @@
   (let ((status 1))
     (condition-case err
         (let ((stats (ert-run-tests-batch '(tag :gui))))
-          (when (and (= (ert-stats-total stats) 8)
+          (when (and (= (ert-stats-total stats) 9)
                      (= (ert-stats-skipped stats) 0)
                      (= (ert-stats-completed-unexpected stats) 0)
                      (null (my-test-startup-check-warnings)))

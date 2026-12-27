@@ -210,6 +210,11 @@ setup_node_offline() (
     local tarball="$1" topdir members member staging live backup link_stage
     local had_live=no installed=no committed=no had_active=no link_started=no
     local node_version npm_version
+    # 同版の再導入では旧版を削除するため、リンク先を管理対象にしない。
+    if [ -L "$NODE_INSTALL_BASE" ]; then
+        echo "Error: $NODE_INSTALL_BASE が symlink のため導入先に使いません。" >&2
+        exit 1
+    fi
     mkdir -p "$NODE_INSTALL_BASE"
     members="$(tar -tf "$tarball")"
     topdir="${members%%/*}"
@@ -1467,7 +1472,7 @@ case "$ACTION" in
         while [[ $# -gt 0 ]]; do
             case "$1" in
                 -g|--gui)
-                    if [[ $# -lt 2 || "$2" == -* ]]; then
+                    if [[ $# -lt 2 || -z "$2" || "$2" == -* ]]; then
                         echo "Error: --gui requires a value (gtk3, lucid, pgtk, no)." >&2
                         exit 1
                     fi
@@ -1494,7 +1499,7 @@ case "$ACTION" in
         while [[ $# -gt 0 ]]; do
             case "$1" in
                 -g|--gui)
-                    if [[ $# -lt 2 || "$2" == -* ]]; then
+                    if [[ $# -lt 2 || -z "$2" || "$2" == -* ]]; then
                         echo "Error: --gui requires a value (gtk3, lucid, pgtk, no)." >&2
                         exit 1
                     fi

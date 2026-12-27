@@ -62,7 +62,9 @@ emacs -nw                              # 初回は straight がパッケージ�
 | Nerd Font | `M-x nerd-icons-install-fonts` | GUI のアイコン表示だけに影響。端末では使わない |
 
 `--setup-node` は `~/.local/downloads/node/` に公式の `node-v<版>-linux-<x64|arm64|armv7l>.tar.xz` があればそれを使い
-（`python3` 3.9 以降が必要）、無ければ fnm 経由で取得する。`--uninstall-node` はオフライン導入分と、このスクリプトが導入した fnm を
+（`python3` 3.9 以降が必要）、無ければ fnm 経由で取得する。
+オフライン導入先の `~/.local/share/nodejs` がシンボリックリンクの場合、リンク先を保護するため導入を中止する。
+`--uninstall-node` はオフライン導入分と、このスクリプトが導入した fnm を
 配下のバージョンごと削除する。既存の fnm で入れた Node.js は削除せず、手順を案内する。
 
 ### GitHub へ到達できない環境
@@ -143,7 +145,7 @@ GNU Global を使うプロジェクトでは、初回だけ `M-x ggtags-create-t
 ### 編集・保存の挙動
 
 - 30 秒操作が無いとファイルを自動保存し、全フレームがフォーカスを失ったときも保存する。
-- 明示的に保存すると行末の空白を削除する（Markdown を除く）。
+- 明示的に保存すると行末の空白を削除する。Markdown と `find-file-literally` で開いたファイルは空白を保持する。
 - undo 履歴は Emacs を終了しても残る。
 - スペルチェックは辞書コマンドがあり、3000 文字以下のプログラム／Markdown バッファで自動起動する
   （Emacs Lisp を除く）。自動起動後に 3000 文字を超えると停止する。手動で有効化した状態は維持する。

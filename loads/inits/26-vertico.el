@@ -19,9 +19,11 @@
   ;; ディレクトリを先に表示し、ファイルはアルファベット順にソート
   (defun my/vertico-sort-directories-first (files)
     "ディレクトリを先にソートし、それ以外をアルファベット順にする."
-    (let ((dirs (seq-filter #'directory-name-p files))
-          (nondirs (seq-remove #'directory-name-p files)))
-      (append (sort dirs #'string<) (sort nondirs #'string<))))
+    ;; 分類で作ったリストだけを直接ソートする。既定の value< は文字列を
+    ;; string-lessp と同じ順に並べ、同名候補の順序も変えない。
+    (let ((groups (seq-group-by #'directory-name-p files)))
+      (nconc (sort (alist-get t groups) :in-place t)
+             (sort (alist-get nil groups) :in-place t))))
 
   ;; `file` カテゴリに限定してソート適用
   (add-to-list 'vertico-multiform-categories

@@ -159,7 +159,7 @@ irony 本体の `irony--locate-server-executable' と同じ探索経路を使う
 
 ;;; タグナビゲーション
 ;;;; Ggtags - GNU Global によるソースコード内のシンボル検索とナビゲーション
-;; ggtags の xref バックエンドを経由せず、global コマンドを call-process で直接実行し
+;; ggtags の xref バックエンドを経由せず、global コマンドを process-file で直接実行し
 ;; 結果を consult-xref → vertico で高速表示する
 (use-package ggtags
   :straight t
@@ -279,11 +279,41 @@ irony 本体の `irony--locate-server-executable' と同じ探索経路を使う
          ("C-x a"   . my-symbol-overlay-rename-in-function) ; 関数・メソッド内の置換
          ("C-x C-g" . symbol-overlay-rename))               ; バッファ全体のシンボルを置換
   :preface
+  (defun my/symbol-overlay-on-screen-p (start end)
+    "横方向の切り詰めで START から END の両端が隠れていなければ non-nil。"
+    ;; 右端より先でも pos-visible-in-window-p は真になり、posn-at-point は
+    ;; 右端の表示位置を返す。両端が実際に対応する文字を指すことを確かめる。
+    (let ((first (posn-at-point start))
+          (last (1- end)))
+      (and (eq start (posn-point first))
+           (eq last (posn-point (posn-at-point last)))
+           ;; tty の切り詰め記号は本文の左右端に重なる。右端では次の文字も
+           ;; 同じ位置を指す。GUI のフリンジは本文の文字を隠さない。
+           (or (display-graphic-p)
+               (and (or (zerop (window-hscroll)) (> (car (posn-col-row first)) 0))
+                    (not (eq last (posn-point (posn-at-point end)))))))))
+
   (defun my/symbol-overlay-visible-p (start end)
     "START から END に折りたたみなどの不可視部分がなければ non-nil。"
     (while (and (< start end) (not (invisible-p start)))
       (setq start (next-char-property-change start end)))
     (= start end))
+
+  (defun my/symbol-overlay-replace-visible (regexp new-name limit)
+    "現在位置から LIMIT までの、画面に見える REGEXP を NEW-NAME に置換する。"
+    (let ((truncated (or truncate-lines (> (window-hscroll) 0)
+                         (truncated-partial-width-window-p)))
+          matches)
+      ;; 境界判定時だけ範囲を広げ、実際の表示は元の narrowing 内で調べる。
+      ;; 先の置換で後続の位置がずれないよう、対象を確定してから末尾側から置換する。
+      (while (save-restriction (widen) (re-search-forward regexp limit t))
+        (let ((start (match-beginning 0)) (end (match-end 0)))
+          (when (and (my/symbol-overlay-visible-p start end)
+                     (or (not truncated) (my/symbol-overlay-on-screen-p start end)))
+            (push (match-data t) matches))))
+      (dolist (match matches)
+        (set-match-data match)
+        (replace-match new-name t t))))
 
   (defun my/symbol-overlay-replace-region (symbol new-name start end &optional visible-only)
     "START から END の完全一致 SYMBOL を NEW-NAME へ一括置換する。
@@ -301,12 +331,12 @@ VISIBLE-ONLY が non-nil なら一部でも隠れているシンボルは変更�
               (progn
                 ;; narrowing の端をシンボル境界と誤認しないよう、前後も参照する。
                 ;; 編集範囲の終端はマーカーで保持し、置換による長さの変化へ追随する。
-                (widen)
                 (goto-char start)
                 (atomic-change-group
-                  (while (re-search-forward regexp limit t)
-                    (when (or (not visible-only)
-                              (my/symbol-overlay-visible-p (match-beginning 0) (match-end 0)))
+                  (if visible-only
+                      (my/symbol-overlay-replace-visible regexp new-name limit)
+                    (widen)
+                    (while (re-search-forward regexp limit t)
                       (replace-match new-name t t)))))
             (set-marker limit nil))))))
 

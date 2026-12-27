@@ -116,8 +116,10 @@ if [ "$MY_TTY_TEST_PHASE" != "$SKIP_PHASE" ]; then
 fi
 STUB
     chmod +x "$tty_dir/bin/emacs"
+    # script が起動するシェルでも、一時パスを単一のコマンド名として扱う。
+    mkdir "$tty_dir/tmp dir"
     for phase in write read; do
-        if output="$(SKIP_PHASE="$phase" "$MAKE_CMD" test-tty-live \
+        if output="$(TMPDIR="$tty_dir/tmp dir" SKIP_PHASE="$phase" "$MAKE_CMD" test-tty-live \
                 EMACS="$tty_dir/bin/emacs" STRAIGHT_DIR="$tty_dir/straight" 2>&1)"; then
             record_fail "端末テストの早期終了を見逃した ($phase)"
         elif [[ $output = *"tty-live 未完走: $phase"* ]]; then
@@ -490,8 +492,39 @@ assert_guarded_callsites "every setup_calls_for_gui callsite is guarded" \
 echo ""
 echo "=== B: make lint の環境分離 ==="
 
-mapfile -t SH_SOURCES < <(git ls-files -- '*.sh')
-[ "${#SH_SOURCES[@]}" -gt 0 ] || guard_fatal "検査対象のシェルスクリプトが見つかりません。"
+#### テスト対象の取得途中での失敗 ####
+# 正常な差分や一覧を出力してから失敗させ、後段の成功だけでは通らないことを確認する。
+git_dir="$(new_case_dir git)" || guard_fatal "Git 検査領域を作成できません。"
+cat > "$git_dir/bin/git-fault" <<'STUB'
+#!/bin/bash
+set -eu
+case "$1:$TARGET" in
+    ls-files:lint-*) git "$@" ;;
+    diff:test-startup)
+        if [ "$2" = --quiet ]; then exit 1; fi
+        printf '%s\n' '--- /dev/null' '+++ b/fixture' '@@ -0,0 +1 @@' '+fixture'
+        ;;
+    *) exec git "$@" ;;
+esac
+touch "$INJECTED"
+exit 76
+STUB
+chmod +x "$git_dir/bin/git-fault"
+for target in lint-sh lint-el test-startup; do
+    marker="$git_dir/$target"
+    if TARGET="$target" INJECTED="$marker" "$MAKE_CMD" "$target" GIT="$git_dir/bin/git-fault" \
+            EMACS=/bin/true STRAIGHT_DIR="$git_dir/straight" > "$marker.log" 2>&1; then
+        record_fail "$target が Git の取得失敗を見逃した"
+    elif [ -e "$marker" ] && grep -q '76' "$marker.log"; then
+        record_pass "$target が Git の取得失敗を検出"
+    else
+        record_fail "$target が Git の取得失敗とは別の原因で停止した"
+    fi
+done
+
+sh_listing="$(git ls-files -- '*.sh')" || guard_fatal "検査対象の一覧を取得できません。"
+[ -n "$sh_listing" ] || guard_fatal "検査対象のシェルスクリプトが見つかりません。"
+mapfile -t SH_SOURCES <<< "$sh_listing"
 
 # rc ファイルの探索は検査対象ファイルのディレクトリから上へ辿り、見つからないときだけ
 # $HOME へ落ちる。祖先に 1 つでもあると B3/B4 が $HOME のレバーを検証していないことになる。
