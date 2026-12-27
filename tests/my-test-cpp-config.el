@@ -1603,6 +1603,16 @@ TRAMP へ接続させないため `file-remote-p' だけを差し替える。"
               (insert "int first_symbol(void) { return 0; }\n"))
             (should (zerop (call-process "gtags" nil nil nil
                                          (directory-file-name db))))
+            ;; dir-locals 等でバッファにだけ DB の場所を設定した場合も、
+            ;; 所在確認・候補一覧・検索本体が同じ実 DB を使う。
+            (when (eq layout 'dbpath)
+              (with-temp-buffer
+                (setq-local process-environment (copy-sequence process-environment))
+                (setenv "GTAGSROOT" (directory-file-name src))
+                (setenv "GTAGSDBPATH" (directory-file-name db))
+                (should (equal (my/gtags--db-dir) db))
+                (should (equal (my/gtags--candidates "-d") '("first_symbol")))
+                (should (= (length (my/gtags--run "-d" "first_symbol")) 1))))
             (unless (eq layout 'plain)
               (setenv "GTAGSROOT" (directory-file-name src)))
             (when (eq layout 'dbpath)

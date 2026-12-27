@@ -82,11 +82,23 @@
   (or (locate-dominating-file default-directory "GTAGS")
       default-directory))
 
+(defmacro my/gtags--with-output-buffer (&rest body)
+  "呼び出し元の実行環境を引き継いだ一時バッファで BODY を実行する。"
+  (declare (indent 0) (debug t))
+  ;; dir-locals 等で指定した GTAGSROOT と GTAGSDBPATH をキャッシュのキーに
+  ;; 使うので、DB の所在確認と検索でも同じ値で global を起動する。
+  (let ((source (make-symbol "source")))
+    `(let ((,source (current-buffer)))
+       (with-temp-buffer
+         (setq-local process-environment (buffer-local-value 'process-environment ,source)
+                     exec-path (buffer-local-value 'exec-path ,source))
+         ,@body))))
+
 (defun my/gtags--call (&rest args)
   "GNU Global を ARGS で直接実行し、出力を返す.
 終了コード 0 と 1（一致なし）以外はエラーとして通知する。"
   (let ((default-directory (my/gtags--project-root)))
-    (with-temp-buffer
+    (my/gtags--with-output-buffer
       (let ((status (condition-case err
                         (apply #'call-process "global" nil t nil args)
                       (file-missing (user-error "%s" (error-message-string err))))))
@@ -98,10 +110,10 @@
 (defun my/gtags--run (flag input)
   "GNU Global の FLAG と INPUT から xref アイテムのリストを返す."
   (let* ((root (my/gtags--project-root))
-         (default-directory root)
+         (output (my/gtags--call "--result=grep" "--encode-path=:%" flag "--" input))
          (xrefs '()))
     (with-temp-buffer
-      (insert (my/gtags--call "--result=grep" "--encode-path=:%" flag "--" input))
+      (insert output)
       (goto-char (point-min))
       (while (not (eobp))
         (when (looking-at "^\\([^:]+\\):\\([0-9]+\\):\\(.*\\)$")
@@ -230,7 +242,7 @@ GTAGSROOT / GTAGSDBPATH / GTAGSLIBPATH の順。"
   "ROOT で `global -p' を実行して DB ディレクトリを求め、ENV と組にして記憶する.
 `my/gtags--call' と同じディレクトリ・環境で実行する。見つからなければ nil。"
   (let ((dir (let ((default-directory root))
-               (with-temp-buffer
+               (my/gtags--with-output-buffer
                  (when (eql 0 (condition-case nil
                                   (call-process "global" nil '(t nil) nil "-p")
                                 (file-error nil)))
