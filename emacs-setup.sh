@@ -1472,7 +1472,7 @@ case "$ACTION" in
         while [[ $# -gt 0 ]]; do
             case "$1" in
                 -g|--gui)
-                    if [[ $# -lt 2 || "$2" == -* ]]; then
+                    if [[ $# -lt 2 || -z "$2" || "$2" == -* ]]; then
                         echo "Error: --gui requires a value (gtk3, lucid, pgtk, no)." >&2
                         exit 1
                     fi
@@ -1499,7 +1499,7 @@ case "$ACTION" in
         while [[ $# -gt 0 ]]; do
             case "$1" in
                 -g|--gui)
-                    if [[ $# -lt 2 || "$2" == -* ]]; then
+                    if [[ $# -lt 2 || -z "$2" || "$2" == -* ]]; then
                         echo "Error: --gui requires a value (gtk3, lucid, pgtk, no)." >&2
                         exit 1
                     fi

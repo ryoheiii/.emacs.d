@@ -148,6 +148,20 @@ class AuditShellTests(unittest.TestCase):
                 self.assertNotEqual(r.returncode, 0, r.stdout)
                 self.assertEqual(marker.read_text(), 'unrecoverable')
 
+    def test_empty_gui_option_is_rejected_before_setup_or_download(self):
+        """空の GUI 指定を既定値に置き換えて導入を始めない。"""
+        invoked = self.home / 'invoked'
+        for command in ('sudo', 'wget'):
+            self.stub(command, ': > "$HOME/invoked"\nexit 97\n')
+        for action in (('--setup',), ('--install', '31.1')):
+            for option in ('--gui', '-g'):
+                with self.subTest(action=action, option=option):
+                    invoked.unlink(missing_ok=True)
+                    result = self.setup_cmd(*action, option, '')
+                    self.assertFalse(invoked.exists())
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn('requires a value', result.stderr)
+
     def test_clean_cache_preserves_state_and_installed_tools(self):
         for part in ('state', 'backup', 'packages', 'cache', 'tmp'):
             marker = self.repo / 'var' / part / 'sentinel'
