@@ -2875,6 +2875,7 @@ NON-ESSENTIAL と BREADCRUMB は advice の適用条件を指定する。"
                        '(("def a():\n    token = 1\ntoken = 2\ndef b():\n    token = 3\n" . 2)
                          ("class C:\n    token = 1\n    def b(self):\n        token = 2\n" . 1))
                      '(("void a(){ int token; }\nint token;\nvoid b(){ int token; }\n" . 2)
+                       ("void a(){ int token; }\n// token\nvoid b(){ int token; }\n" . 2)
                        ("struct S { int token; };\n" . 1))))
       (with-temp-buffer
         (insert source)
