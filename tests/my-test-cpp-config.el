@@ -2636,6 +2636,28 @@ NON-ESSENTIAL と BREADCRUMB は advice の適用条件を指定する。"
         (should-not (local-variable-p 'eglot-ignored-server-capabilities))))
     (should (equal (default-value 'eglot-ignored-server-capabilities) default))))
 
+(ert-deftest my-test-cpp-config-inlay-hints-local-settings ()
+  "表示を戻したときやサーバーが対応しないときもバッファ固有の設定を保つ。"
+  :tags '(:cpp-config)
+  (require 'eglot)
+  (dolist (settings '(nil (:hoverProvider) (:hoverProvider :inlayHintProvider)))
+    (dolist (supported '(t nil))
+      (with-temp-buffer
+        (setq-local eglot-ignored-server-capabilities settings)
+        (cl-letf (((symbol-function 'eglot-managed-p) (lambda () t))
+                  ((symbol-function 'eglot-server-capable) (lambda (&rest _) supported)))
+          (if supported
+              (progn
+                (my/eglot-inlay-hints-toggle)
+                (should eglot-inlay-hints-mode)
+                (should (equal eglot-ignored-server-capabilities
+                               (remq :inlayHintProvider settings)))
+                (my/eglot-inlay-hints-toggle))
+            (should-error (my/eglot-inlay-hints-toggle) :type 'user-error))
+          (should-not eglot-inlay-hints-mode)
+          (should (local-variable-p 'eglot-ignored-server-capabilities))
+          (should (equal eglot-ignored-server-capabilities settings)))))))
+
 ;;; 多数の LSP シンボルの位置変換
 (ert-deftest my-test-cpp-config-imenu-range-scan-is-linear ()
   "シンボルごとに先頭から走査し直さず、索引の位置を全件保持する。"
