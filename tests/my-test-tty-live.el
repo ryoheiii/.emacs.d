@@ -627,7 +627,9 @@ completing-read、Vertico、Consult、xref 履歴は実際の実装を使う。"
     (let* ((directory (make-temp-file "my-tty-inlay-" t))
            (file (expand-file-name "sample.cpp" directory))
            (source "int twice(int number) { return number * 2; }\nauto result = twice(21);\n")
-           (eglot-sync-connect 15)
+           ;; 数値指定では他プロセスの出力でも待機が終わる。接続完了まで同期する。
+           (eglot-sync-connect t)
+           (eglot-connect-timeout 15)
            buffer server)
       (unwind-protect
           (save-window-excursion
