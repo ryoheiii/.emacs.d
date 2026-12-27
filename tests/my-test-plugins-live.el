@@ -34,6 +34,77 @@
 (define-derived-mode my-test-plugins-live-snippet-mode prog-mode "SnippetFixture"
   "スニペットを他モードの候補から隔離する検査用モード。")
 
+(ert-deftest my-test-plugins-live-snippet-corfu ()
+  "同名の通常候補とスニペットを選び分け、一覧外では TAB で直接展開する。"
+  :tags '(:tty-live)
+  (require 'yasnippet)
+  (yas-define-snippets 'my-test-plugins-live-snippet-mode
+                      '(("main" "int ${1:name}()$0" "Function")
+                        ("main" "other" "Other") ("map" "mapping")))
+  (dolist (action '(snippet symbol dismiss direct))
+    (my-test-plugins-live--fixture
+      (my-test-plugins-live-snippet-mode)
+      (corfu-mode 1)
+      (insert (if (eq action 'snippet) "mai" "main"))
+      (unwind-protect
+          (progn
+            (unless (eq action 'direct)
+              (let ((calls 0))
+                (add-hook 'completion-at-point-functions
+                          (lambda ()
+                            (cl-incf calls)
+                            (list (point-min) (point) '("main" "mainA" "mail"))) nil t)
+                (corfu-auto--complete-deferred)
+                (when (eq action 'snippet)
+                  (delete-char -1)
+                  (should (funcall completion-in-region-mode--predicate))
+                  (corfu--exhibit)
+                  (should (member "map" corfu--candidates)))
+                (should (= calls 1)))
+              (should completion-in-region-mode)
+              (should (= 2 (cl-count "main" corfu--candidates :test #'equal)))
+              (unless (eq action 'dismiss)
+                (let ((index (cl-position-if
+                              (lambda (row)
+                                (and (equal (car row) "main")
+                                     (equal (nth 2 row) (if (eq action 'snippet) " [Snippet]" ""))))
+                              (cdr (corfu--affixate corfu--candidates)))))
+                  (should index)
+                  (execute-kbd-macro (make-string (1+ index) ?\C-n)))))
+            (execute-kbd-macro (kbd (pcase action
+                                      ((or 'snippet 'direct) "TAB Function RET")
+                                      ('symbol "RET")
+                                      ('dismiss "TAB"))))
+            (should-not completion-in-region-mode)
+            (if (memq action '(snippet direct))
+                (progn
+                  (should (yas-active-snippets))
+                  (execute-kbd-macro (vconcat "func" (kbd "TAB")))
+                  (should (equal (buffer-string) "int func()")))
+              (should (equal (buffer-string) "main"))))
+        (corfu-quit)))))
+
+(ert-deftest my-test-plugins-live-snippet-file-completion ()
+  "スニペットのキーと重なるファイル名でもパス全体の補完を継続する。"
+  :tags '(:tty-live)
+  (require 'yasnippet)
+  (yas-define-snippets 'my-test-plugins-live-snippet-mode '(("make" "snippet")))
+  (my-test-plugins-live--fixture
+    (my-test-plugins-live-snippet-mode)
+    (corfu-mode 1)
+    (set-syntax-table (copy-syntax-table))
+    (modify-syntax-entry ?/ ".")
+    (add-hook 'completion-at-point-functions
+              (lambda () (list (point-min) (point) '("./make" "./maker"))) nil t)
+    (insert "./ma")
+    (unwind-protect
+        (progn
+          (corfu-auto--complete-deferred)
+          (insert "k")
+          (should (funcall completion-in-region-mode--predicate))
+          (should (member "./make" corfu--candidates)))
+      (corfu-quit))))
+
 (ert-deftest my-test-plugins-live-consult-yasnippet-fields ()
   "一覧から選択して展開し、TAB でフィールドを編集・退出できる。"
   :tags '(:tty-live)

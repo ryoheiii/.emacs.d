@@ -10,6 +10,10 @@
 (require 'seq)
 
 (declare-function my-set-custom "early-init")
+(declare-function cape-wrap-choose "cape")
+(declare-function cape-wrap-super "cape")
+(declare-function yas-active-keys "yasnippet")
+(declare-function yas-expand "yasnippet")
 (declare-function yas-global-mode "yasnippet")
 (declare-function yas--load-pending-jits "yasnippet")
 (declare-function yas--modes-to-activate "yasnippet")
@@ -18,6 +22,43 @@
 (defvar yas--creating-compiled-snippets)
 (defvar yas--scheduled-jit-loads)
 (defvar xref-show-xrefs-function)
+
+(defun my/yas--merge-capf (beg keys)
+  "BEG からの補完に、スニペットの展開キー KEYS を注釈付きで加える。"
+  (let* ((completion-at-point-functions (remq #'my/yas-capf completion-at-point-functions))
+         (normal (run-hook-wrapped 'completion-at-point-functions #'cape-wrap-choose)))
+    ;; ファイル名など置換範囲が異なるときは、元の補完関数に処理を任せる。
+    (when (or (not normal) (and (= beg (car normal)) (= (point) (cadr normal))))
+      (cape-wrap-super
+       (lambda () normal)
+       (lambda ()
+         (list beg (point) keys
+               :annotation-function (lambda (_) " [Snippet]")
+               :exit-function (lambda (_ status)
+                                (when (eq status 'finished) (yas-expand)))))))))
+
+(defun my/yas-capf ()
+  "入力と前方一致するスニペットを通常の補完候補に加える。"
+  (when-let* (((bound-and-true-p corfu-mode))
+              ((not (minibufferp)))
+              (bounds (bounds-of-thing-at-point 'symbol))
+              (beg (car bounds))
+              ((= (point) (cdr bounds))))
+    ;; 一覧表示中は補完の開始位置を再確認するだけ。入力ごとに clangd 等を引き直さない。
+    (if completion-in-region-mode
+        (list beg (point) nil :exclusive 'no)
+      (when-let* (((>= (- (point) beg) (or (bound-and-true-p corfu-auto-prefix) 1)))
+                  (prefix (buffer-substring-no-properties beg (point)))
+                  (keys (yas-active-keys))
+                  ;; 削除で入力が短くなったときも絞り直せるよう全キーを渡す。
+                  ((try-completion prefix keys)))
+        (my/yas--merge-capf beg keys)))))
+
+(defun my/yas-setup-capf ()
+  "yasnippet が有効な間だけ通常の補完より先にスニペットの有無を調べる。"
+  (if (bound-and-true-p yas-minor-mode)
+      (add-hook 'completion-at-point-functions #'my/yas-capf -90 t)
+    (remove-hook 'completion-at-point-functions #'my/yas-capf t)))
 
 (defun my/yas--wsl-directory-p (dir)
   "DIR が WSL の Windows ドライブ上にあるか判定する。"

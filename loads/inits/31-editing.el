@@ -139,11 +139,13 @@ irony 本体の `irony--locate-server-executable' と同じ探索経路を使う
 
 (use-package yasnippet
   :straight t
-  :defer 0.3
+  ;; 起動直後から入力を続けても、最初の入力待ちで TAB の判定を有効にする。
+  :defer 0
   :hook (((c-mode c++-mode c-ts-mode c++-ts-mode) . my/yas-prefetch-cc)
+         (yas-minor-mode . my/yas-setup-capf)
          (yas-after-reload . my/yas-defer-open-cc))
   :custom
-  (yas-prompt-functions '(yas-completing-read-prompt yas-no-prompt)) ; スニペット選択は completing-read (vertico) を使用
+  (yas-prompt-functions '(yas-completing-prompt yas-no-prompt)) ; 同じキーの候補は Vertico で選ぶ
   :init
   ;; ロードスニペットの設定
   ;; 'yasnippet-snippets-dir (パッケージが公開する defconst) をあらかじめ入れておく。
