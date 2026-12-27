@@ -789,6 +789,44 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
             (should (equal (buffer-string) text))))
       (delete-directory directory t))))
 
+(ert-deftest my-test-audit-markdown-uppercase ()
+  "大文字や混在した拡張子でも Markdown の明示改行を保つ。"
+  :tags '(:audit)
+  (dolist (name '("README.MD" "sample.Md" "sample.md"))
+    (with-temp-buffer
+      (setq buffer-file-name (expand-file-name name temporary-file-directory))
+      (set-auto-mode)
+      (should (derived-mode-p 'markdown-mode))
+      (insert "改行  \n")
+      (run-hooks 'before-save-hook)
+      (should (equal (buffer-string) "改行  \n")))))
+
+(ert-deftest my-test-audit-markdown-export-file-input ()
+  "ファイル入力の変換器にも編集中の範囲だけを渡し、出力の空白を保つ。"
+  :tags '(:audit)
+  (require 'markdown-mode)
+  (let* ((dir (make-temp-file "my-test-markdown-" t))
+         (source (expand-file-name "日本語 原稿.md" dir))
+         (text "前\n<pre>本文  \n</pre>\n後\n"))
+    (unwind-protect
+        (with-temp-buffer
+          (markdown-mode)
+          (setq buffer-file-name source)
+          (write-region "旧版\n" nil source nil t)
+          (insert text)
+          (narrow-to-region 3 (- (point-max) 2))
+          (let* ((markdown-command-needs-filename t)
+                 (markdown-command "cat")
+                 (output (my-markdown-export t)))
+            (with-temp-buffer
+              (insert-file-contents output)
+              (should (search-forward "<pre>本文  \n</pre>" nil t))
+              (should-not (string-match-p "前\n<pre>\\|</pre>\n後" (buffer-string)))))
+          (with-temp-buffer
+            (insert-file-contents source)
+            (should (equal (buffer-string) text))))
+      (delete-directory dir t))))
+
 (ert-deftest my-test-audit-markdown-export-failed-converter ()
   "変換器が途中で失敗しても部分出力を HTML の自動保存対象にしない。"
   :tags '(:audit)

@@ -13,8 +13,8 @@
 ;;; markdown-mode - 編集、表示、HTML 出力
 (use-package markdown-mode
   :straight t
-  :mode (("\\.md\\'" . markdown-mode)
-         ("README\\.md\\'" . gfm-mode))
+  :mode (("\\.[mM][dD]\\'" . markdown-mode)
+         ("README\\.[mM][dD]\\'" . gfm-mode))
   :hook ((markdown-mode . my/markdown-setup))
   :custom
   (markdown-enable-math t)                   ; 数式 ($…$ / $$…$$) を有効に
