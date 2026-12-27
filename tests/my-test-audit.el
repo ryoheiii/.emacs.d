@@ -719,6 +719,72 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
             (should-error (my-markdown-export t) :type 'user-error)))
       (delete-directory directory t))))
 
+(ert-deftest my-test-audit-markdown-export-narrowed-source ()
+  "範囲を絞ったまま変換しても、未保存の本文と前後の原稿を失わない。"
+  :tags '(:audit)
+  (require 'markdown-mode)
+  (let* ((directory (make-temp-file "my-test-md-narrow-" t))
+         (source (expand-file-name "document.md" directory))
+         (output (expand-file-name "document.html" directory))
+         (text "前の節\n編集中の本文\n後の節\n"))
+    (unwind-protect
+        (with-temp-buffer
+          (markdown-mode)
+          (setq buffer-file-name source)
+          (insert text)
+          (narrow-to-region 5 12)
+          (let ((markdown-command "cat"))
+            (should (equal (my-markdown-export t) output)))
+          (should (equal (buffer-string) "編集中の本文\n"))
+          (widen)
+          (should (equal (buffer-string) text))
+          (with-temp-buffer
+            (insert-file-contents source)
+            (should (equal (buffer-string) text)))
+          (with-temp-buffer
+            (insert-file-contents output)
+            (should (string-search "編集中の本文" (buffer-string)))
+            (should-not (string-search "前の節" (buffer-string)))
+            (should-not (string-search "後の節" (buffer-string)))))
+      (delete-directory directory t))))
+
+(ert-deftest my-test-audit-markdown-export-failed-converter ()
+  "変換器が途中で失敗しても部分出力を HTML の自動保存対象にしない。"
+  :tags '(:audit)
+  (require 'markdown-mode)
+  (let* ((directory (make-temp-file "my-test-md-error-" t))
+         (output (expand-file-name "document.html" directory))
+         html)
+    (unwind-protect
+        (with-temp-buffer
+          (markdown-mode)
+          (setq buffer-file-name (expand-file-name "document.md" directory))
+          (insert "元の本文\n")
+          (with-temp-file output (insert "前回の出力\n"))
+          (setq html (find-file-noselect output))
+          (with-current-buffer html (read-only-mode 1))
+          (let ((markdown-before-export-hook
+                 (list (lambda () (insert "変換用の一時変更\n"))))
+                (markdown-command
+                 (lambda (_begin _end buffer)
+                   (with-current-buffer buffer (insert "変換途中"))
+                   (user-error "変換失敗"))))
+            (should-error (my-markdown-export t) :type 'user-error))
+          (should (equal (buffer-string) "元の本文\n"))
+          (should (buffer-modified-p))
+          (should-not (file-exists-p buffer-file-name))
+          (with-current-buffer html
+            (should buffer-read-only)
+            (should-not (buffer-modified-p))
+            (should (equal (buffer-string) "前回の出力\n")))
+          (with-temp-buffer
+            (insert-file-contents output)
+            (should (equal (buffer-string) "前回の出力\n"))))
+      (when (buffer-live-p html)
+        (with-current-buffer html (set-buffer-modified-p nil))
+        (kill-buffer html))
+      (delete-directory directory t))))
+
 (ert-deftest my-test-audit-markdown-pandoc-arguments ()
   "版別のオプションと、空白や記号を含む CSS・JS のパスが変換器へ届く。"
   :tags '(:audit)

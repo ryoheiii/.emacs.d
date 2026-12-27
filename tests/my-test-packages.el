@@ -210,7 +210,8 @@
   :tags '(:invariant)
   (should-not (locate-library "hide-mode-line"))
   (should (fboundp 'mode-line-invisible-mode))
-  (dolist (hook '(neotree-mode-hook imenu-list-minor-mode-hook minimap-mode-hook))
+  (should-not (memq 'mode-line-invisible-mode (bound-and-true-p imenu-list-minor-mode-hook)))
+  (dolist (hook '(neotree-mode-hook imenu-list-major-mode-hook minimap-mode-hook))
     (should (memq 'mode-line-invisible-mode (default-value hook)))))
 
 ;; eglot 管理下の C/C++ バッファで irony の CAPF を外す関数は :hook で登録する。

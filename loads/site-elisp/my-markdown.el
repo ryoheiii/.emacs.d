@@ -63,6 +63,8 @@
 
 (defvar markdown-command)
 (defvar markdown-command-needs-filename)
+(defvar markdown-export-kill-buffer)
+(defvar markdown-before-export-hook)
 
 (defun my/markdown-quote-pandoc-args (original &rest args)
   "ファイル名を渡す設定で Pandoc がシェル経由になる場合だけ引数を引用する。"
@@ -94,9 +96,41 @@
             (rename-file temp target t))
         (when (file-exists-p temp) (delete-file temp))))))
 
+(defun my/markdown-export-preserving-restriction (output)
+  "原稿全体を退避して、表示範囲だけを OUTPUT に変換する。"
+  (if (not (buffer-narrowed-p))
+      (markdown-export output)
+    ;; markdown-export は表示範囲を退避し、変更時は全文を消して書き戻す。
+    ;; 退避時だけ範囲を広げ、変換前のフックからは従来の範囲に戻す。
+    (let* ((start (point-min))
+           (end (point-max))
+           (markdown-before-export-hook
+            (cons (lambda () (narrow-to-region start end)) markdown-before-export-hook)))
+      (save-restriction
+        (widen)
+        (markdown-export output))
+      ;; 全消去でマーカーも移動するので、元の範囲を位置で復元する。
+      (narrow-to-region start end))))
+
+(defun my/markdown-export-pandoc (output)
+  "原稿の表示範囲を保ち、変換に成功したときだけ OUTPUT を更新する。"
+  (let ((source (current-buffer))
+        (html (find-file-noselect output)))
+    ;; 失敗時に部分出力や変換用の一時編集が自動保存されないよう、双方を戻す。
+    ;; HTML バッファの終了は変更の確定後まで待つ。
+    (with-current-buffer html
+      (let ((markdown-export-kill-buffer nil)
+            (buffer-read-only buffer-read-only))
+        (atomic-change-group
+          (with-current-buffer source
+            (atomic-change-group
+              (my/markdown-export-preserving-restriction output))))))
+    (when markdown-export-kill-buffer (kill-buffer html))
+    output))
+
 (defun my-markdown-export (&optional force-pandoc)
   "現在のファイルを mdh で HTML に変換する。
-未保存の変更は先に保存する。mdh がない場合や FORCE-PANDOC
+mdh では未保存の変更を先に保存する。mdh がない場合や FORCE-PANDOC
 （対話時は prefix 引数）が非 nil の場合は、従来の `markdown-export' を使う。
 mdh の実行失敗は *mdh* バッファに表示する。"
   (interactive "P")
@@ -115,7 +149,7 @@ mdh の実行失敗は *mdh* バッファに表示する。"
     (if (not mdh)
         (progn
           (message "従来の Markdown 変換（Pandoc）を使用します")
-          (markdown-export output))
+          (my/markdown-export-pandoc output))
       (let ((log-buffer (get-buffer-create "*mdh*"))
             (default-directory (file-name-directory source)))
         (save-buffer)

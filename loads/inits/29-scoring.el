@@ -18,10 +18,6 @@
     (setq my/input-query (replace-regexp-in-string " " "" string)))
   (advice-add 'completion-all-completions :before #'my/store-input-query)
 
-  ;; 遅延ロード先の変数を宣言する。既に設定された候補数は上書きしない。
-  (defvar vertico--total nil)
-  (defvar corfu--total nil)
-
   ;; スコアのキャッシュ
   (defvar my/flx-cache (make-hash-table :test 'equal :size 1000))
 
@@ -37,24 +33,30 @@
         cached)))
 
   (defun my/flx-tiebreaker (c1 c2)
-    (let ((total (or (bound-and-true-p vertico--total)
-                     (bound-and-true-p corfu--total)
-                     0))
-          (query-length (length my/input-query)))
-      (if (and (< total 3000)
-               (> query-length 2)
-               (< (length c1) 100)
-               (< (length c2) 100))
-          (let ((score1 (my/get-flx-score c1 my/input-query))
-                (score2 (my/get-flx-score c2 my/input-query)))
-            (cond ((and (integerp score1) (integerp score2))
-                   (cond ((> score1 score2) -1)
-                         ((< score1 score2) 1)
-                         (t (- (length c1) (length c2)))))
-                  (t 0)))
-        (- (length c1) (length c2)))))
+    (if (and (> (length my/input-query) 2)
+             (< (length c1) 100)
+             (< (length c2) 100))
+        (let ((score1 (my/get-flx-score c1 my/input-query))
+              (score2 (my/get-flx-score c2 my/input-query)))
+          (cond ((and (integerp score1) (integerp score2))
+                 (cond ((> score1 score2) -1)
+                       ((< score1 score2) 1)
+                       (t (- (length c1) (length c2)))))
+                (t 0)))
+      (- (length c1) (length c2))))
 
   (setq prescient-tiebreaker #'my/flx-tiebreaker)
+
+  (defun my/prescient-limit-flx (original candidates)
+    "候補が多いときは ORIGINAL の履歴・頻度・長さによる整列だけを使う。"
+    ;; Vertico と Corfu が表示件数を更新するのは整列後。比較のたびに前回の
+    ;; 表示件数を参照せず、今回の候補リストを上限まで一度だけ確認する。
+    (if (and (eq prescient-tiebreaker #'my/flx-tiebreaker)
+             (not (length< candidates 3000)))
+        (let ((prescient-tiebreaker nil))
+          (funcall original candidates))
+      (funcall original candidates)))
+  (advice-add 'prescient-sort :around #'my/prescient-limit-flx)
 
   (defun my/clear-flx-cache ()
     (clrhash my/flx-cache))

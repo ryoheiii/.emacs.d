@@ -53,7 +53,7 @@ make test-startup   # 起動確認だけ
 | `make test-keybinding` | 基本操作・ウィンドウ操作・IME と `C-h` 変換、操作ガイド・検索の文脈と中止、日本語説明の標準キー網羅・補完・ヘルプ・Git メニュー、`C-t`、折りたたみ、`C-z` のタブ操作、パッケージ固有のキーマップ |
 | `make test-cpp-config` | C/C++ のスタイル、eglot 起動条件、検索経路、cc-mode と ts モードの切替、irony ゲート、読解補助。`clangd`、GNU Global、tree-sitter 文法が無い環境では、それを使う検査を skip する |
 | `make test-deferred` | `:defer` 付きパッケージの遅延ロード後の設定と、グローバルモードの有効化 |
-| `make test-completion-stress` | 多数・大容量バッファでの実補完候補、Copilot 自動起動の送信上限と編集中の増加、端末補完のコンパイル警告 |
+| `make test-completion-stress` | 多数・大容量バッファでの実補完候補、候補数が 3000 件をまたぐときの Flx 採点、Copilot 自動起動の送信上限と編集中の増加、端末補完のコンパイル警告 |
 | `make test-invariants` | グローバルモードのフック登録、feature のロード状態、ts モードと cc-mode のフック登録の一致、組み込みパッケージの固定 |
 | `make test-tty` | 対話画面を開かない batch 実行で、端末向け設定が読み込まれる条件を検証 |
 | `make test-tty-live` | 擬似端末（pty）で実際に `emacs -nw` を起動し、モードライン、端末初期化、`C-t`、操作検索・日本語のキー案内とヘルプ・80 桁の Git・Copilot Chat 下位メニューの表示幅・列揃えと退出後のキー、自動補完の起動待ち、補完ポップアップを検証。clangd があれば同じ表示範囲での `C-t C-l` の繰り返しも検証 |
@@ -79,6 +79,8 @@ make test-startup   # 起動確認だけ
 
 `my-test-editing-live.el` も同じ実起動から読み込み、ファイル・範囲編集・複数カーソル・
 画面とタブ・C/C++ の折りたたみと Imenu-list・Dired・コンパイルエラーへの移動・Markdown／Org を操作する。
+Imenu-list を閉じた後のモードラインと、範囲を絞った Markdown の HTML 出力・原稿の全文保持も検査する。
+変換には Pandoc を使い、未導入時は `cat` で同じ出力処理を通す。
 検索履歴・最近のファイル・カーソル位置は別プロセスでの復元まで確認する。
 外部変更の自動反映と未保存編集の保持、100 万文字の単一行への so-long 適用も検査する。
 `my-test-plugins-live.el` はスニペット、Undo ツリー、名前変更、表示切替、文書挿入、

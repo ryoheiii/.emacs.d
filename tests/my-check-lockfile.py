@@ -35,7 +35,9 @@ def check(lockfile, repos, allow_missing=()):
             continue
         try:
             head = subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip()
-            dirty = subprocess.check_output(['git', '-C', str(repo), 'status', '--porcelain'], text=True)
+            dirty = subprocess.check_output(
+                ['git', '-C', str(repo), 'status', '--porcelain', '--untracked-files=normal'],
+                text=True)
         except subprocess.CalledProcessError:
             errors.append(f'{name}: Git 状態を取得できません')
             continue

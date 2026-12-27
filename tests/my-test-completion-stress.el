@@ -7,6 +7,31 @@
 (require 'ert)
 (require 'cl-lib)
 
+(ert-deftest my-test-completion-stress-flx-current-candidates ()
+  "直前の候補数が違っていても、今回の候補が 3000 件未満のときだけ採点する。"
+  :tags '(:completion-stress)
+  (require 'flx)
+  (require 'prescient)
+  (let ((my/input-query "abc")
+        (my/flx-cache (make-hash-table :test 'equal))
+        (calls 0))
+    (cl-letf (((symbol-function 'flx-score)
+               (lambda (str _query _cache)
+                 (cl-incf calls)
+                 (list (if (equal str "abc-long") 100 1)))))
+      ;; 初回の候補数はどちらの UI もまだ 0。履歴が同じなら短い候補が先。
+      (let ((vertico--total 0) (corfu--total 0))
+        (should (equal (car (prescient-completion-sort
+                             (cons "abc-long" (make-list 2999 "abc-s"))))
+                       "abc-s"))
+        (should (zerop calls)))
+      ;; 直前の大量候補を絞った直後にはスコアを使う。
+      (let ((vertico--total 3000) (corfu--total 3000))
+        (should (equal (car (prescient-completion-sort
+                             (cons "abc-long" (make-list 2998 "abc-s"))))
+                       "abc-long"))
+        (should (= calls 2))))))
+
 (ert-deftest my-test-completion-stress-minibuffer-before-password-library ()
   "パスワード機能の初回ロード前も通常の入力を開き、機密入力では補完しない。"
   :tags '(:completion-stress)

@@ -58,7 +58,9 @@
 ;; Emacs 31.1 組み込み (simple.el)。旧 hide-mode-line パッケージを置き換える
 (use-package simple
   :straight nil
-  :hook ((neotree-mode imenu-list-minor-mode minimap-mode) . mode-line-invisible-mode))
+  ;; imenu-list-minor-mode は一覧を閉じたときに元のソース側でもフックが走る。
+  ;; 非表示の対象は一覧のバッファだけにする。
+  :hook ((neotree-mode imenu-list-major-mode minimap-mode) . mode-line-invisible-mode))
 
 ;;;; mode-line-bell - 警告音の代わりにモードラインで知らせる
 (use-package mode-line-bell
