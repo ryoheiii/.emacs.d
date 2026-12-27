@@ -1078,6 +1078,7 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
   ;; 明示保存は従来どおり削除する。
   (let* ((dir (make-temp-file "my-test-autosave-" t))
          (file (expand-file-name "sample.txt" dir))
+         (was auto-save-visited-mode)
          buffer)
     (when (timerp my/mode-line-flash-timer)
       (cancel-timer my/mode-line-flash-timer))
@@ -1092,12 +1093,24 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
           (should (= (point) (point-max)))
           ;; タイマー経由の保存ではモードラインを光らせない（復元タイマーが立たない）
           (should-not my/mode-line-flash-timer)
-          ;; フォーカス喪失の自動保存でも入力中の空白を残す。
+          ;; フォーカス喪失でも自動保存の無効化とバッファごとの除外を守る。
           (insert "\nint y = ")
-          (let ((my/all-frames-unfocused-p nil)
-                (my/focus-change-timer nil))
-            (cl-letf (((symbol-function 'frame-focus-state) (lambda (&optional _) nil)))
-              (my/handle-focus-change)))
+          (cl-flet ((unfocus ()
+                      (let ((my/all-frames-unfocused-p nil)
+                            (my/focus-change-timer nil))
+                        (cl-letf (((symbol-function 'frame-focus-state) (lambda (&optional _) nil)))
+                          (my/handle-focus-change)))))
+            (auto-save-visited-mode -1)
+            (unfocus)
+            (should (buffer-modified-p))
+            (auto-save-visited-mode 1)
+            (setq-local auto-save-visited-mode nil)
+            (unfocus)
+            (should (buffer-modified-p))
+            (kill-local-variable 'auto-save-visited-mode)
+            (let ((auto-save-visited-predicate #'ignore)) (unfocus))
+            (should (buffer-modified-p))
+            (unfocus))
           (should-not (buffer-modified-p))
           (should (equal (buffer-string) "int x = \nint y = "))
           (should-not my/mode-line-flash-timer)
@@ -1106,6 +1119,7 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
           (should (equal (buffer-string) "int x =\nint y ="))
           ;; 明示保存では従来どおり光らせる
           (should (timerp my/mode-line-flash-timer)))
+      (auto-save-visited-mode (if was 1 -1))
       (when (timerp my/mode-line-flash-timer)
         ;; 復元タイマーを取り消し、その関数を直接呼んで mode-line の色を戻す
         (let ((timer my/mode-line-flash-timer))

@@ -74,7 +74,7 @@ idle 自動保存では光らせない。"
     (delete-trailing-whitespace)))
 (add-hook 'before-save-hook #'my/delete-trailing-whitespace-except-markdown)
 
-;;;; 全フレームのフォーカスアウト時に全バッファを保存して GC
+;;;; 全フレームのフォーカスアウト時に自動保存して GC
 ;; after-focus-change-function は短時間の状態揺れを伴い反復呼び出しされ得る上、
 ;; read-event 内など任意のコンテキストから呼ばれる (同変数の docstring のとおり)。
 ;; 短時間に続く通知をアイドルタイマーでまとめ、全フレームがフォーカスを
@@ -88,8 +88,9 @@ idle 自動保存では光らせない。"
   (setq my/focus-change-timer nil)
   (let ((unfocused (not (seq-some #'frame-focus-state (frame-list)))))
     (when (and unfocused (not my/all-frames-unfocused-p))
-      (let ((my/auto-save-visited-in-progress t))
-        (save-some-buffers "!"))
+      ;; アイドル時と同じ保存関数・除外条件を使い、無効化も尊重する。
+      (when (timerp (bound-and-true-p auto-save--timer))
+        (apply (timer--function auto-save--timer) (timer--args auto-save--timer)))
       (garbage-collect))
     (setq my/all-frames-unfocused-p unfocused)))
 (defun my/after-focus-change ()
