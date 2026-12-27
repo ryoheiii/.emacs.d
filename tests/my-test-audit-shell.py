@@ -1110,8 +1110,11 @@ class AuditShellTests(unittest.TestCase):
         lock.write_text(f'(("example" . "{head}"))\n:epsilon\n')
         with contextlib.redirect_stdout(io.StringIO()):
             check(lock, repos)
+            # 利用者の Git 設定で表示を抑えていても未追跡ファイルは検出する。
+            self.assertEqual(self.run_cmd('git', '-C', str(repo), 'config',
+                                          'status.showUntrackedFiles', 'no').returncode, 0)
             (repo / 'dirty').write_text('dirty')
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, '未コミット変更'):
                 check(lock, repos)
             (repo / 'dirty').unlink()
             lock.write_text('(("example" . "' + '0' * 40 + '"))\n:epsilon\n')
