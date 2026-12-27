@@ -6,7 +6,6 @@
 
 ;;; Code:
 
-(require 'seq)
 (require 'subr-x)
 
 (defun my/copilot--prepend-to-path (dir)
@@ -48,6 +47,24 @@ NVM-DIR は nvm のルート。DEPTH はループ防止用（最大 10）.
                     (next (my/copilot--read-nvm-alias alias-file)))
           (my/copilot--resolve-nvm-alias next nvm-dir (1+ depth))))))))
 
+(defun my/copilot--nvm-bin (root)
+  "ROOT の default 別名に一致する最新の Node.js の bin を返す。"
+  (when-let* ((alias (my/copilot--read-nvm-alias (expand-file-name "alias/default" root)))
+              (resolved (my/copilot--resolve-nvm-alias alias root))
+              (version (concat "v" (string-remove-prefix "v" resolved)))
+              (dir (expand-file-name "versions/node" root))
+              (pattern (rx bos "v" (+ digit) "." (+ digit) "." (+ digit) eos))
+              (names (condition-case nil (directory-files dir nil pattern t)
+                       (file-error nil))))
+    ;; 親パスを glob 展開せず、版名だけを数値順に比較する。v22.1 は v22.10 に一致しない。
+    (let (latest)
+      (dolist (name names)
+        (when (and (or (equal version name) (string-prefix-p (concat version ".") name))
+                   (or (not latest) (string-version-lessp latest name))
+                   (file-directory-p (file-name-concat dir name "bin")))
+          (setq latest name)))
+      (when latest (file-name-concat dir latest "bin")))))
+
 (defun my/copilot-setup-node-path ()
   "Node.js のパスを検出し PATH 先頭に追加する.
 優先順: fnm > nvm > emacs-setup.sh --setup-node のオフライン導入先。
@@ -57,39 +74,8 @@ NVM-DIR は nvm のルート。DEPTH はループ防止用（最大 10）.
   ;; 1. emacs-setup.sh --setup-node が作るシンボリックリンク (最低優先度)
   (my/copilot--prepend-to-path (expand-file-name ".local/node/bin" "~"))
   ;; 2. nvm（フォールバック: default エイリアスから解決）
-  (let* ((nvm-dir (or (getenv "NVM_DIR") (expand-file-name ".nvm" "~")))
-         (nvm-alias-file (expand-file-name "alias/default" nvm-dir)))
-    (when-let* ((alias-value (my/copilot--read-nvm-alias nvm-alias-file)))
-      ;; 再帰的にエイリアスを解決（"lts/*" → "lts/krypton" → "v24.13.0" 等）
-      (let ((resolved (my/copilot--resolve-nvm-alias alias-value nvm-dir)))
-        (when resolved
-          (let* ((version (if (string-prefix-p "v" resolved)
-                              resolved
-                            (concat "v" resolved)))
-                 ;; 部分バージョン（"v22"）→ ディレクトリ glob で最新を取得
-                 (node-dirs
-                  (seq-filter
-                   (lambda (dir)
-                     (let ((candidate (file-name-nondirectory
-                                       (directory-file-name (file-name-directory dir)))))
-                       (and (string-match-p "\\`v[0-9]+\\.[0-9]+\\.[0-9]+\\'" candidate)
-                            (or (equal candidate version)
-                                (string-prefix-p (concat version ".") candidate)))))
-                   (file-expand-wildcards
-                    (expand-file-name (concat "versions/node/" version "*/bin") nvm-dir))))
-                 ;; セマンティックバージョン比較（string< だと v22.9 > v22.14 になる）
-                 ;; version< は "v" 付きだと Invalid version syntax になるため除去
-                 (node-bin (car (last (sort node-dirs
-                                            (lambda (a b)
-                                              (let ((va (replace-regexp-in-string "\\`v" ""
-                                                         (file-name-nondirectory
-                                                          (directory-file-name (file-name-directory a)))))
-                                                    (vb (replace-regexp-in-string "\\`v" ""
-                                                         (file-name-nondirectory
-                                                          (directory-file-name (file-name-directory b))))))
-                                                (version< va vb))))))))
-            (when node-bin
-              (my/copilot--prepend-to-path node-bin)))))))
+  (my/copilot--prepend-to-path
+   (my/copilot--nvm-bin (or (getenv "NVM_DIR") (expand-file-name ".nvm" "~"))))
   ;; 3. fnm（最優先: 最後に prepend → PATH の先頭に来る）
   (my/copilot--prepend-to-path
    (expand-file-name ".local/share/fnm/aliases/default/bin" "~")))

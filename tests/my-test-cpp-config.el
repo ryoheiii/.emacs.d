@@ -792,6 +792,27 @@ helper の直接呼び出しでは electric-layout / electric-indent との連�
     (insert "// }\n")
     (my-test-cpp-config--type "else")
     (should (equal (buffer-string) "// }\nelse")))
+  ;; 行継続したコメント末尾の波括弧に、次の文を結合しない。
+  (dolist (mode (if (my/treesit-cc-grammar-ready-p 'c)
+                    '(c-ts-mode c++-ts-mode) '(c++-ts-mode)))
+    (with-temp-buffer
+      (funcall mode)
+      (insert "// note \\\n}\n")
+      (my-test-cpp-config--type ";")
+      (should (equal (buffer-string) "// note \\\n}\n;\n"))))
+  ;; 二重引用符を含む生文字列の内部では改行の削除も挿入もしない。
+  (with-temp-buffer
+    (c++-ts-mode)
+    (insert "const char *raw = R\"delim(value \"\n}\n")
+    (my-test-cpp-config--type "else;")
+    (should (equal (buffer-string) "const char *raw = R\"delim(value \"\n}\nelse;")))
+  ;; パーサーが無いときも構文表で判定し、通常の編集を続けられる。
+  (with-temp-buffer
+    (cl-letf (((symbol-function 'treesit-ready-p) (lambda (&rest _) nil)))
+      (c++-ts-mode))
+    (insert "int x;")
+    (should-not (treesit-parser-list))
+    (should-not (my/c-ts-in-literal-p)))
   (with-temp-buffer
     (c++-ts-mode)
     (insert "#define END ")
@@ -3148,6 +3169,37 @@ NON-ESSENTIAL と BREADCRUMB は advice の適用条件を指定する。"
     (goto-char (point-min))
     (search-forward "token")
     (should (my/symbol-overlay-function-bounds))))
+
+(ert-deftest my-test-cpp-config-rename-cc-comments ()
+  "関数の前後に同じ行のコメントがあっても置換範囲には含めない。"
+  :tags '(:cpp-config)
+  (require 'symbol-overlay)
+  (dolist (mode (my-test-cpp-config--rename-modes))
+    (with-temp-buffer
+      ;; 最終改行のない行コメントも除外する。
+      (insert "/* token */ int f(int token) { return token; } // token")
+      (funcall mode)
+      (goto-char (point-min))
+      (search-forward "token" nil nil 2)
+      (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "value")))
+        (my-symbol-overlay-rename-in-function))
+      (should (equal (buffer-string)
+                     "/* token */ int f(int value) { return value; } // token")))))
+
+(ert-deftest my-test-cpp-config-rename-cc-constructor ()
+  "初期化子の波括弧で範囲が切れるときは、コンストラクタの部分置換を中止する。"
+  :tags '(:cpp-config)
+  (require 'symbol-overlay)
+  (let ((source "C::C(int token) : x{token}, y(token) { use(token); }\n"))
+    (dolist (occurrence '(1 4))
+      (with-temp-buffer
+        (insert source)
+        (c++-mode)
+        (goto-char (point-min))
+        (search-forward "token" nil nil occurrence)
+        (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "value")))
+          (should-error (my-symbol-overlay-rename-in-function) :type 'user-error))
+        (should (equal (buffer-string) source))))))
 
 (ert-deftest my-test-cpp-config-rename-one-function ()
   "同一行の隣の関数やクラス内の別メソッドを置換しない。"

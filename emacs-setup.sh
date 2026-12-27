@@ -1248,8 +1248,9 @@ clean_all() {
 # 【根拠の限界】これは straight.el の実装読解に基づく判断で、動的検証はしていない。
 # 想定と違っていた場合は M-x straight-check-all の手動実行で回復できる。
 run_package_build() {
+    local marker="$1" result
     # init-loader が捕捉した起動エラーも失敗にする。診断本文は出力しない。
-    EMACS_SETUP_USER_DIR="$EMACS_DIR" emacs --batch \
+    EMACS_SETUP_USER_DIR="$EMACS_DIR" EMACS_SETUP_BUILD_COMPLETE="$marker" emacs --batch \
         --eval '(setq user-emacs-directory (file-name-as-directory (getenv "EMACS_SETUP_USER_DIR")))' \
         -l "$EMACS_DIR/early-init.el" \
         -l "$EMACS_DIR/init.el" \
@@ -1259,7 +1260,13 @@ run_package_build() {
                           (error nil))
                   (message "Error: 起動設定の検証に失敗したため、リビルドを中止します。")
                   (kill-emacs 1))' \
-        -f straight-rebuild-all
+        -f straight-rebuild-all \
+        --eval '(with-temp-file (getenv "EMACS_SETUP_BUILD_COMPLETE") (insert "ok"))' || return 1
+    # 起動設定やビルド処理が (kill-emacs 0) で終了しても、旧ツリーを消さない。
+    if ! result="$(<"$marker")" || [ "$result" != ok ]; then
+        echo "Error: リビルドの完了を確認できません。" >&2
+        return 1
+    fi
 }
 
 # tar は指定された symlink の参照先を収録しない。作成・展開のどちらでも
@@ -1361,7 +1368,7 @@ extract_package() (
 
     local live="$LOADS_DIR/$PACKAGE_DIR"
     local backup="$LOADS_DIR/$PACKAGE_DIR.bak"
-    local staging staged had_live=no
+    local staging staged build_marker had_live=no
 
     if [ ! -f "$PACKAGE_ARCHIVE" ]; then
         echo "Error: Archive file $PACKAGE_ARCHIVE not found." >&2
@@ -1400,6 +1407,9 @@ extract_package() (
         echo "Error: アーカイブの構成が不正です。既存のパッケージは変更していません。" >&2
         exit 1
     fi
+
+    # 展開物に含まれない空の完走印を用意し、一時ディレクトリと一緒に回収する。
+    build_marker="$(mktemp "$staging/.rebuild-XXXXXX")"
 
     ##### フェーズ B: 入れ替え #####
     if [ -e "$live" ] || [ -L "$live" ]; then
@@ -1444,7 +1454,7 @@ extract_package() (
 
     ##### フェーズ C: ビルド #####
     echo "Running package build..."
-    if ! run_package_build; then
+    if ! run_package_build "$build_marker"; then
         echo "Error: パッケージのビルドに失敗しました。" >&2
         if [ "$had_live" = yes ]; then
             echo "       展開したパッケージは配置済みです。元へ戻すには次を実行してください。" >&2

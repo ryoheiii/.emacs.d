@@ -113,7 +113,8 @@ class AuditShellTests(unittest.TestCase):
         # 新たな処理経路が増えても実サービスやホストを変更させない。
         for name in ('sudo', 'curl', 'fnm', 'node', 'npm', 'codex'):
             self.stub(name, 'exit 97\n')
-        self.stub('emacs', 'exit 0\n')
+        self.stub('emacs', 'if [ -n "${EMACS_SETUP_BUILD_COMPLETE:-}" ]; then\n'
+                  '  printf ok > "$EMACS_SETUP_BUILD_COMPLETE"\nfi\n')
 
     def stub(self, name, body):
         p = self.bin / name
@@ -343,6 +344,23 @@ class AuditShellTests(unittest.TestCase):
         self.assertEqual((tree / 'repos/example/data').read_text(), 'restored package')
         self.assertFalse(tree.with_suffix('.bak').exists())
 
+    def assert_incomplete_build(self, tree):
+        result = self.setup_cmd('--extract-package')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.repo / 'rebuild-ran').exists())
+        self.assertEqual((tree.with_suffix('.bak') / 'repos/example/data').read_text(),
+                         'original package')
+        self.assertEqual((tree / 'repos/example/data').read_text(), 'restored package')
+        self.assertFalse(list(tree.parent.glob('.extract-*')))
+        return result
+
+    def test_extract_keeps_backup_on_early_zero_exit(self):
+        """リビルド中に実 Emacs が正常終了しても旧ツリーを消さない。"""
+        tree = self.package_build_fixture()
+        with (self.repo / 'init.el').open('a') as init:
+            init.write('(defun straight-rebuild-all () (kill-emacs 0))\n')
+        self.assert_incomplete_build(tree)
+
     def test_extract_accepts_quoted_home_and_removes_staging(self):
         """HOME の引用符をシェルや Elisp のコードへ混ぜない。"""
         for name in ("home's directory", 'home "quoted" directory', "日本語 引用'あり"):
@@ -362,12 +380,7 @@ class AuditShellTests(unittest.TestCase):
     def test_extract_keeps_backup_when_startup_errors_are_captured(self):
         diagnostic = 'fixture-private-error-details'
         tree = self.package_build_fixture(diagnostic)
-        result = self.setup_cmd('--extract-package')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse((self.repo / 'rebuild-ran').exists())
-        self.assertEqual((tree.with_suffix('.bak') / 'repos/example/data').read_text(),
-                         'original package')
-        self.assertEqual((tree / 'repos/example/data').read_text(), 'restored package')
+        result = self.assert_incomplete_build(tree)
         self.assertNotIn(diagnostic, result.stdout + result.stderr)
 
     def test_extract_recovery_commands_accept_quoted_home(self):
@@ -409,12 +422,7 @@ class AuditShellTests(unittest.TestCase):
                 self.assertEqual(list((self.repo / 'loads').glob('.extract-*')), [])
 
     def test_extract_keeps_backup_when_startup_error_api_is_missing(self):
-        tree = self.package_build_fixture(None)
-        result = self.setup_cmd('--extract-package')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse((self.repo / 'rebuild-ran').exists())
-        self.assertEqual((tree.with_suffix('.bak') / 'repos/example/data').read_text(),
-                         'original package')
+        self.assert_incomplete_build(self.package_build_fixture(None))
 
     def test_package_archive_replacement_with_native_mv(self):
         tree = self.package_tree()

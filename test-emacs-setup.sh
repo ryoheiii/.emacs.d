@@ -537,7 +537,14 @@ PKG_STUB=""
 # emacs スタブを用意する。run_package_build が実 Emacs を起動しないようにする。
 setup_pkg_stub() {
     PKG_STUB="$(harness_mktemp)" || harness_fatal "一時ディレクトリを作成できません。"
-    make_stub_bin "$PKG_STUB" emacs
+    # 完走印を書いた後の異常終了でも、旧ツリーを保持することを検査する。
+    cat > "$PKG_STUB/emacs" <<'STUB' || harness_fatal "Emacs スタブを作成できません。"
+#!/bin/bash
+printf 'ok' > "${EMACS_SETUP_BUILD_COMPLETE:?}" || exit 1
+exit "${STUB_EXIT_EMACS:-0}"
+STUB
+    chmod +x "$PKG_STUB/emacs" || harness_fatal "Emacs スタブを実行可能にできません。"
+    assert_stubs_executable "$PKG_STUB" emacs
 }
 
 # marker で中身を区別できるパッケージツリーを作る。

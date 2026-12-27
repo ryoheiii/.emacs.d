@@ -9,6 +9,8 @@ C/C++ 開発、Markdown／Org、Mozc／Migemo による日本語編集に使う 
 `early-init.el`（環境・パス・パッケージ基盤）→ `init.el`（use-package・init-loader）→
 `loads/inits/NN-name.el`（番号／アルファベット順）の責務とモジュール境界を保つ。
 変更は依頼された目的を達成する範囲に限定する。
+常に KISS を心掛け、要件を満たす最も単純で読みやすい構成を選ぶ。
+既存の機能を活用し、重複や不要な抽象化で実装・テスト・文書を肥大化させない。
 
 ## 【最優先】CLI (`emacs -nw`) 前提
 

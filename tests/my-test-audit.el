@@ -452,12 +452,15 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
 
 (ert-deftest my-test-audit-nvm-version-boundary ()
   :tags '(:audit)
-  (let ((root (make-temp-file "my-test-nvm-" t)) (process-environment (copy-sequence process-environment)))
+  ;; 親ディレクトリ名の角括弧をワイルドカードとして扱わない。
+  (let ((root (make-temp-file "my-test-nvm-[dev]-" t))
+        (process-environment (copy-sequence process-environment)))
     (unwind-protect
         (progn
           (make-directory (expand-file-name "alias" root))
           (dolist (v '("v22.1.0" "v22.1.9" "v22.10.0" "v220.0.0"))
             (make-directory (expand-file-name (concat "versions/node/" v "/bin") root) t))
+          (make-directory (expand-file-name "versions/node/v22.11.0" root))
           (setenv "NVM_DIR" root)
           (dolist (entry '(("v22.1" . "v22.1.9") ("22" . "v22.10.0") ("22.1.0" . "v22.1.0")))
             (with-temp-file (expand-file-name "alias/default" root) (insert (car entry)))
@@ -465,7 +468,10 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
               (cl-letf (((symbol-function 'my/copilot--prepend-to-path)
                          (lambda (dir) (when (string-prefix-p root dir) (setq selected dir)))))
                 (my/copilot-setup-node-path))
-              (should (equal selected (expand-file-name (concat "versions/node/" (cdr entry) "/bin") root))))))
+              (should (equal selected (expand-file-name (concat "versions/node/" (cdr entry) "/bin") root)))))
+          ;; 版一覧を読めない環境でも、起動と他の導入先の探索を止めない。
+          (cl-letf (((symbol-function 'directory-files) (lambda (&rest _) (signal 'file-error nil))))
+            (should-not (my/copilot--nvm-bin root))))
       (delete-directory root t))))
 
 (ert-deftest my-test-audit-non-native-early-init ()
@@ -733,19 +739,43 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
           (setq buffer-file-name source)
           (insert text)
           (narrow-to-region 5 12)
-          (let ((markdown-command "cat"))
-            (should (equal (my-markdown-export t) output)))
+          (let ((markdown-command "cat")
+                (marker (copy-marker 13))
+                (overlay (make-overlay 5 7))
+                (tick (buffer-chars-modified-tick)))
+            (should (equal (my-markdown-export t) output))
+            ;; 全文の消去と再挿入は、範囲外のマーカーや強調表示を壊す。
+            (should (= (marker-position marker) 13))
+            (should (= (overlay-start overlay) 5))
+            (should (= (overlay-end overlay) 7))
+            (should (= (buffer-chars-modified-tick) tick)))
           (should (equal (buffer-string) "編集中の本文\n"))
           (widen)
           (should (equal (buffer-string) text))
           (with-temp-buffer
-            (insert-file-contents source)
-            (should (equal (buffer-string) text)))
-          (with-temp-buffer
             (insert-file-contents output)
             (should (string-search "編集中の本文" (buffer-string)))
             (should-not (string-search "前の節" (buffer-string)))
-            (should-not (string-search "後の節" (buffer-string)))))
+            (should-not (string-search "後の節" (buffer-string))))
+          ;; 保存済みの原稿では、変換フックの編集だけが HTML に反映される。
+          (narrow-to-region 5 12)
+          (goto-char 7)
+          (let ((markdown-command "cat")
+                (markdown-before-export-hook
+                 (list (lambda () (goto-char (point-min)) (insert "変換用"))))
+                (markdown-after-export-hook
+                 (list (lambda () (goto-char (point-max)) (insert "<!-- 完了 -->\n")))))
+            (my-markdown-export t))
+          (should (= (point) 7))
+          (should (equal (buffer-string) "編集中の本文\n"))
+          (should-not (buffer-modified-p))
+          (with-temp-buffer
+            (insert-file-contents output)
+            (should (search-forward "変換用編集中の本文" nil t))
+            (should (search-forward "<!-- 完了 -->" nil t)))
+          (with-temp-buffer
+            (insert-file-contents source)
+            (should (equal (buffer-string) text))))
       (delete-directory directory t))))
 
 (ert-deftest my-test-audit-markdown-export-failed-converter ()

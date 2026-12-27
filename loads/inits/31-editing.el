@@ -11,6 +11,7 @@
 (declare-function python-nav-end-of-defun "python")
 (declare-function python-nav-beginning-of-defun "python")
 (declare-function c-defun-name-and-limits "cc-cmds" (near))
+(declare-function c-back-over-member-initializer-braces "cc-engine" ())
 (declare-function c-looking-at-decl-block "cc-engine" (goto-start &optional limit))
 (declare-function c-syntactic-re-search-forward "cc-engine")
 (declare-function treesit-node-at "treesit")
@@ -350,6 +351,26 @@ VISIBLE-ONLY が non-nil なら一部でも隠れているシンボルは変更�
            (end (window-end nil t)))
       (my/symbol-overlay-replace-region symbol new-name start end t)))
 
+  (defun my/symbol-overlay-cc-bounds ()
+    "cc-mode が検出した宣言を、現在位置を含む置換範囲に絞る。"
+    (when-let* ((pos (point))
+                (bounds (cdr (c-defun-name-and-limits nil))))
+      ;; cc-mode は行単位で前後のコメントまで含めるため、宣言の両端に絞る。
+      (goto-char (car bounds))
+      (forward-comment (point-max))
+      (let ((start (point)))
+        (goto-char (cdr bounds))
+        ;; 最終改行のない // コメントは末尾がまだコメント内にある。
+        (when-let* ((comment (and (eobp) (nth 8 (syntax-ppss)))))
+          (goto-char comment))
+        (forward-comment (- (point-max)))
+        (when (and (<= start pos (point))
+                   ;; コンストラクタの初期化子で範囲が切れる場合は部分置換を防ぐ。
+                   (not (and (derived-mode-p 'c++-mode)
+                             (eq (char-before) ?\})
+                             (save-excursion (c-back-over-member-initializer-braces)))))
+          (cons start (point))))))
+
   (defun my/symbol-overlay-function-bounds ()
     "現在位置を含む関数の範囲を返す。関数外なら nil を返す。
 関数単位の置換に対応していないモードでは、従来どおり編集可能範囲を返す。"
@@ -367,7 +388,7 @@ VISIBLE-ONLY が non-nil なら一部でも隠れているシンボルは変更�
             (cons (treesit-node-start node) (treesit-node-end node))))
          ((derived-mode-p 'c-mode 'c++-mode 'objc-mode)
           (widen)
-          (when-let* ((bounds (cdr (c-defun-name-and-limits nil))))
+          (when-let* ((bounds (my/symbol-overlay-cc-bounds)))
             ;; alignas(16) などの丸括弧を関数引数と誤認しないよう、
             ;; 本体の開き波括弧で cc-mode に宣言ブロックかどうかを確認する。
             (goto-char (car bounds))
@@ -394,7 +415,7 @@ VISIBLE-ONLY が non-nil なら一部でも隠れているシンボルは変更�
 関数の境界を扱わないモードでは、現在の編集可能範囲全体を対象にする。"
     (interactive)
     (let* ((bounds (or (my/symbol-overlay-function-bounds)
-                       (user-error "カーソル位置に関数定義がありません")))
+                       (user-error "カーソル位置を含む関数の範囲を特定できません")))
            (symbol (symbol-overlay-get-symbol))
            (new-name (read-string (format "「%s」の置換後の名前: " symbol))))
       (my/symbol-overlay-replace-region symbol new-name (car bounds) (cdr bounds)))))

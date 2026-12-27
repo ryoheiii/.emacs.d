@@ -4,7 +4,7 @@
 
 ;;; Code:
 
-(declare-function markdown-export "markdown-mode")
+(declare-function markdown-standalone "markdown-mode")
 (declare-function markdown-export-file-name "markdown-mode")
 (declare-function my/flyspell-text-setup "32-navigation")
 
@@ -65,6 +65,7 @@
 (defvar markdown-command-needs-filename)
 (defvar markdown-export-kill-buffer)
 (defvar markdown-before-export-hook)
+(defvar markdown-after-export-hook)
 
 (defun my/markdown-quote-pandoc-args (original &rest args)
   "ファイル名を渡す設定で Pandoc がシェル経由になる場合だけ引数を引用する。"
@@ -96,42 +97,41 @@
             (rename-file temp target t))
         (when (file-exists-p temp) (delete-file temp))))))
 
-(defun my/markdown-export-preserving-restriction (output)
-  "原稿全体を退避して、表示範囲だけを OUTPUT に変換する。"
-  (if (not (buffer-narrowed-p))
-      (markdown-export output)
-    ;; markdown-export は表示範囲を退避し、変更時は全文を消して書き戻す。
-    ;; 退避時だけ範囲を広げ、変換前のフックからは従来の範囲に戻す。
-    (let* ((start (point-min))
-           (end (point-max))
-           (markdown-before-export-hook
-            (cons (lambda () (narrow-to-region start end)) markdown-before-export-hook)))
-      (save-restriction
-        (widen)
-        (markdown-export output))
-      ;; 全消去でマーカーも移動するので、元の範囲を位置で復元する。
-      (narrow-to-region start end))))
+(defun my/markdown-render-html (html)
+  "現在の原稿を HTML バッファに変換し、変換用の編集だけを取り消す。"
+  ;; markdown-export は未保存の原稿を全消去して再挿入するため、本文中の
+  ;; マーカーや強調範囲を壊す。同じ markdown-standalone で変換し、
+  ;; フックなどが加えた一時的な変更だけを成功・失敗ともに取り消す。
+  (save-excursion
+    (save-restriction
+      (let ((changes (prepare-change-group)))
+        (unwind-protect
+            (progn
+              (activate-change-group changes)
+              (run-hooks 'markdown-before-export-hook)
+              (markdown-standalone (buffer-name html)))
+          (cancel-change-group changes))))))
 
 (defun my/markdown-export-pandoc (output)
   "原稿の表示範囲を保ち、変換に成功したときだけ OUTPUT を更新する。"
   (let ((source (current-buffer))
         (html (find-file-noselect output)))
-    ;; 失敗時に部分出力や変換用の一時編集が自動保存されないよう、双方を戻す。
-    ;; HTML バッファの終了は変更の確定後まで待つ。
+    ;; 変換に失敗した場合、部分出力を自動保存の対象にしない。
     (with-current-buffer html
-      (let ((markdown-export-kill-buffer nil)
-            (buffer-read-only buffer-read-only))
+      (let ((buffer-read-only buffer-read-only))
         (atomic-change-group
           (with-current-buffer source
-            (atomic-change-group
-              (my/markdown-export-preserving-restriction output))))))
+            (my/markdown-render-html html))
+          (run-hooks 'markdown-after-export-hook)
+          (save-buffer))))
+    (when (buffer-modified-p) (save-buffer))
     (when markdown-export-kill-buffer (kill-buffer html))
     output))
 
 (defun my-markdown-export (&optional force-pandoc)
   "現在のファイルを mdh で HTML に変換する。
 mdh では未保存の変更を先に保存する。mdh がない場合や FORCE-PANDOC
-（対話時は prefix 引数）が非 nil の場合は、従来の `markdown-export' を使う。
+（対話時は prefix 引数）が非 nil の場合は、Pandoc を使う。
 mdh の実行失敗は *mdh* バッファに表示する。"
   (interactive "P")
   (unless buffer-file-name
@@ -141,7 +141,7 @@ mdh の実行失敗は *mdh* バッファに表示する。"
          (output-buffer (find-buffer-visiting output))
          (mdh (unless (or force-pandoc (file-remote-p source))
                 (executable-find "mdh"))))
-    ;; markdown-export も変換前に出力先のバッファを消去するため、分岐前に検査する。
+    ;; どちらの変換でも、出力先の未保存の編集や原稿を上書きしない。
     (when (and output-buffer (buffer-modified-p output-buffer))
       (user-error "出力先の HTML バッファに未保存の変更があります"))
     (when (or (eq output-buffer (current-buffer)) (file-equal-p source output))
