@@ -426,7 +426,18 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
       (my/window-resizer))
     (dolist (n '(0 1 -1))
       (should-error (my/split-window-horizontally-n n) :type 'user-error)
-      (should-error (my/split-window-vertically-n n) :type 'user-error))))
+      (should-error (my/split-window-vertically-n n) :type 'user-error))
+    (delete-other-windows)
+    (dolist (split '(my/split-window-horizontally-n my/split-window-vertically-n))
+      (let ((before (current-window-configuration)))
+        ;; 分割後のウィンドウが最小サイズを下回る指定。
+        (let ((window-min-width 8) (window-min-height 4))
+          (should-error (funcall split (if (eq split 'my/split-window-horizontally-n)
+                                           (window-total-width) (window-total-height)))))
+        (should (compare-window-configurations before (current-window-configuration))))
+      (funcall split 3)
+      (should (= (length (window-list)) 3))
+      (delete-other-windows))))
 
 (ert-deftest my-test-audit-nvm-unusable-alias ()
   "default 自体や参照先がディレクトリでも fnm の探索を続ける。"
