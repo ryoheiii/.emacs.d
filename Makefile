@@ -47,6 +47,8 @@ EMACS_TEST_OPTIONS = \
 all: test
 
 # 差分を出力した後で git diff が失敗した場合もテストを開始しない。
+# apply は .git を明示して親の探索を止める。TMPDIR がリポジトリ配下でも
+# 複製先を起点にしないと、未ステージの変更が対象外として無視される。
 define prepare_test_root
 set -o pipefail; \
 test_root="$$(mktemp -d)"; \
@@ -56,7 +58,7 @@ $(GIT) checkout-index --all --prefix="$$test_root/"; \
 diff_status=0; \
 $(GIT) diff --quiet || diff_status=$$?; \
 if [ "$$diff_status" -eq 1 ]; then \
-	$(GIT) diff --binary | $(GIT) -C "$$test_root" apply --whitespace=nowarn; \
+	$(GIT) diff --binary | $(GIT) -C "$$test_root" --git-dir=.git apply --whitespace=nowarn; \
 elif [ "$$diff_status" -ne 0 ]; then \
 	exit "$$diff_status"; \
 fi; \

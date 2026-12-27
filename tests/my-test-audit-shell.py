@@ -34,10 +34,41 @@ class AuditShellTests(unittest.TestCase):
             '--emacs', str(self.bin / 'emacs'),
             '--output-root', str(output_root or self.root / 'lsp-result'), '--lines', '100000')
 
-    def test_lsp_reproducer_rejects_worktree_output(self):
-        (self.repo / 'early-init.el').write_text('')
+    def unstaged_config(self):
+        """インデックスと作業ツリーで異なる起動設定を用意する。"""
+        config = self.repo / 'early-init.el'
+        config.write_text(';;; staged\n')
+        (self.repo / 'loads').mkdir()
+        (self.repo / 'loads/init.el').touch()
         self.assertEqual(self.run_cmd('git', 'init', '-q', str(self.repo)).returncode, 0)
-        self.assertEqual(self.run_cmd('git', 'add', 'early-init.el', cwd=self.repo).returncode, 0)
+        self.assertEqual(self.run_cmd('git', 'add', '.', cwd=self.repo).returncode, 0)
+        config.write_text(';;; unstaged\n')
+        return config
+
+    def test_make_applies_changes_with_tmpdir_inside_worktree(self):
+        config = self.unstaged_config()
+        tmpdir = self.root / 'tmp link'
+        tmpdir.symlink_to(self.repo)
+        self.env['TMPDIR'] = str(tmpdir)
+        self.stub('emacs', 'for arg; do case "$arg" in */early-init.el) exec cat "$arg";; esac; done\nexit 1\n')
+        result = self.run_cmd('make', '--no-print-directory', '-f', str(ROOT / 'Makefile'),
+                              'test-startup', 'EMACS=emacs', f'STRAIGHT_DIR={self.root}/straight',
+                              cwd=self.repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, config.read_text())
+
+    def test_lsp_reproducer_applies_changes_inside_another_repo(self):
+        config = self.unstaged_config()
+        outer = self.root / 'output repo'
+        self.assertEqual(self.run_cmd('git', 'init', '-q', str(outer)).returncode, 0)
+        output = outer / 'result'
+        result = self.run_lsp_reproducer("echo 'LSP_LIVE success nil cpu=1.0'\n",
+                                         output_root=output, repo=self.repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((output / 'init/early-real.el').read_text(), config.read_text())
+
+    def test_lsp_reproducer_rejects_worktree_output(self):
+        self.unstaged_config()
         output = self.repo / 'generated-result'
         result = self.run_lsp_reproducer('exit 0\n', output_root=output, repo=self.repo)
         self.assertEqual(result.returncode, 2, result.stderr)

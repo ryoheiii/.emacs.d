@@ -61,7 +61,8 @@ def prepare(args):
                    cwd=args.repo, check=True)
     diff = subprocess.check_output(["git", "diff", "--binary"], cwd=args.repo)
     if diff:
-        subprocess.run(["git", "apply", "--whitespace=nowarn"], cwd=init,
+        # 出力先の親に別のリポジトリがあっても、複製先を起点に差分を適用する。
+        subprocess.run(["git", "--git-dir=.git", "apply", "--whitespace=nowarn"], cwd=init,
                        input=diff, check=True)
     straight = init / "loads/straight"
     if straight.is_symlink():
