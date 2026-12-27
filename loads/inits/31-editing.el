@@ -159,7 +159,7 @@ irony 本体の `irony--locate-server-executable' と同じ探索経路を使う
 
 ;;; タグナビゲーション
 ;;;; Ggtags - GNU Global によるソースコード内のシンボル検索とナビゲーション
-;; ggtags の xref バックエンドを経由せず、global コマンドを call-process で直接実行し
+;; ggtags の xref バックエンドを経由せず、global コマンドを process-file で直接実行し
 ;; 結果を consult-xref → vertico で高速表示する
 (use-package ggtags
   :straight t

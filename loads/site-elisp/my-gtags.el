@@ -100,7 +100,8 @@
   (let ((default-directory (my/gtags--project-root)))
     (my/gtags--with-output-buffer
       (let ((status (condition-case err
-                        (apply #'call-process "global" nil t nil args)
+                        ;; リモートでは接続先の GTAGS を検索し、ローカルでは通常どおり実行する。
+                        (apply #'process-file "global" nil t nil args)
                       (file-missing (user-error "%s" (error-message-string err))))))
         (unless (and (integerp status) (memq status '(0 1)))
           (user-error "global エラー (exit %s): %s"
@@ -120,6 +121,9 @@
                   (pcase (downcase encoded)
                     ("%3a" ":") ("%25" "%") (_ encoded)))
                 path t t)))
+  ;; 絶対パスは expand-file-name の基準ディレクトリを無視する。
+  (when (string-prefix-p "/" path)
+    (setq path (concat (file-remote-p root) path)))
   (expand-file-name path root))
 
 (defun my/gtags--run (flag input)
@@ -149,7 +153,7 @@ DEFAULT は編集可能な初期入力。LSP-P が non-nil なら Global の不�
   (let* ((candidates
           (condition-case err
               (if (and lsp-p
-                       (or (not (executable-find "global"))
+                       (or (not (executable-find "global" t))
                            (not (or (locate-dominating-file default-directory "GTAGS")
                                     (getenv "GTAGSROOT") (getenv "GTAGSDBPATH")))))
                   (list default)
@@ -462,8 +466,8 @@ PROMPT が non-nil なら GNU Global を使う。"
 (defun update-gtags ()
   "GNU Global のタグデータベースを手動で更新する。"
   (interactive)
-  (when (and (buffer-file-name) (executable-find "global"))
-    (start-process "gtags-update" nil "global" "-uv")))
+  (when (and (buffer-file-name) (executable-find "global" t))
+    (start-file-process "gtags-update" nil "global" "-uv")))
 
 (provide 'my-gtags)
 ;;; my-gtags.el ends here
