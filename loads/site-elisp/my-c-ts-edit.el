@@ -10,6 +10,8 @@
 
 ;; treesit 本体は先読みせず、コンパイラに参照先だけを伝える。
 (declare-function treesit-node-at "treesit")
+(declare-function treesit-node-on "treesit")
+(declare-function treesit-parser-list "treesit.c")
 (declare-function treesit-node-parent "treesit.c")
 (declare-function treesit-node-type "treesit.c")
 (declare-function treesit-parent-until "treesit")
@@ -23,7 +25,14 @@
 ;; （外部パッケージを増やさず tty でもそのまま動く）。
 (defun my/c-ts-in-literal-p ()
   "point がコメントまたは文字列の中なら non-nil（cc-mode の `c-in-literal' 相当）."
-  (nth 8 (syntax-ppss)))
+  ;; 行継続した // コメントや引用符を含む生文字列を構文表だけでは判別できない。
+  ;; 空白で隣のコメントを拾わないよう、直前の 1 文字を含むノードを調べる。
+  (or (nth 8 (syntax-ppss))
+      (and (derived-mode-p 'c-ts-mode 'c++-ts-mode)
+           (not (bobp))
+           (treesit-parser-list)
+           (member (treesit-node-type (treesit-node-on (1- (point)) (point)))
+                   '("comment" "raw_string_content")))))
 
 (defun my/c-ts-hungry-delete-backward (&optional arg)
   "直前の空白をまとめて削除する（cc-mode の hungry delete 相当）.
