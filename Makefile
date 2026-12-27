@@ -46,13 +46,19 @@ EMACS_TEST_OPTIONS = \
 
 all: test
 
+# 差分を出力した後で git diff が失敗した場合もテストを開始しない。
 define prepare_test_root
+set -o pipefail; \
 test_root="$$(mktemp -d)"; \
 test -n "$$test_root"; \
 trap 'find "$$test_root" -depth -delete' EXIT; \
 $(GIT) checkout-index --all --prefix="$$test_root/"; \
-if ! $(GIT) diff --quiet; then \
+diff_status=0; \
+$(GIT) diff --quiet || diff_status=$$?; \
+if [ "$$diff_status" -eq 1 ]; then \
 	$(GIT) diff --binary | $(GIT) -C "$$test_root" apply --whitespace=nowarn; \
+elif [ "$$diff_status" -ne 0 ]; then \
+	exit "$$diff_status"; \
 fi; \
 if [[ -e "$$test_root/loads/straight" || -L "$$test_root/loads/straight" ]]; then \
 	find "$$test_root/loads/straight" -depth -delete; \
@@ -134,8 +140,9 @@ lint-sh:
 		exit 1; \
 	}
 	@set -eu -o pipefail; \
-	mapfile -t sh_sources < <($(GIT) ls-files -- '*.sh'); \
-	test "$${#sh_sources[@]}" -gt 0; \
+	listing="$$($(GIT) ls-files -- '*.sh')"; \
+	test -n "$$listing"; \
+	mapfile -t sh_sources <<< "$$listing"; \
 	env -u SHELLCHECK_OPTS shellcheck --norc -x "$${sh_sources[@]}"
 
 # Elisp は一時ルートへ展開した early-init.el / init.el を読み込んでから、
@@ -145,9 +152,9 @@ lint-el: | prepare-straight
 	$(prepare_test_root) \
 	lint_dir="$$(mktemp -d)"; \
 	trap 'find "$$lint_dir" -depth -delete; find "$$test_root" -depth -delete' EXIT; \
-	mapfile -t sources < <($(GIT) ls-files -- \
-		'*.el'); \
-	test "$${#sources[@]}" -gt 0; \
+	listing="$$($(GIT) ls-files -- '*.el')"; \
+	test -n "$$listing"; \
+	mapfile -t sources <<< "$$listing"; \
 	$(EMACS) $(EMACS_TEST_OPTIONS) \
 		-l "$$test_root/early-init.el" \
 		-l "$$test_root/init.el" \
