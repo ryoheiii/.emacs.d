@@ -257,11 +257,13 @@
       (write-region text nil file nil 'silent)
       (find-file file)
       (setq source (current-buffer))
+      (should mode-line-format)
       (unwind-protect
           (progn
             (execute-kbd-macro (kbd "C-c i"))
             (setq list-buffer (current-buffer))
             (should (derived-mode-p 'imenu-list-major-mode))
+            (should-not mode-line-format)
             (goto-char (point-min))
             (should (search-forward "second" nil t))
             (execute-kbd-macro (kbd "RET"))
@@ -283,6 +285,9 @@
               (should-not (get-buffer-window list-buffer))
               (should-not imenu-list-minor-mode)
               (should (eq (current-buffer) source))
+              ;; 一覧を閉じた後もソース側のモードラインは表示する。
+              (should-not mode-line-invisible-mode)
+              (should-not (string-empty-p (format-mode-line mode-line-format)))
               (should (equal (buffer-string) edited))
               (should (buffer-modified-p))))
         (when (bound-and-true-p imenu-list-minor-mode)
