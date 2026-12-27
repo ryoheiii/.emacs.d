@@ -142,7 +142,8 @@
     (nreverse xrefs)))
 
 (defun my/gtags--read (label flag default lsp-p)
-  "LABEL を表示し、FLAG の候補から名前を読む.
+  "LABEL を表示し、FLAG の候補から検索パターンを読む。
+ファイル候補に一致した入力だけはパスの完全一致に変換する。
 DEFAULT は編集可能な初期入力。LSP-P が non-nil なら Global の不備で
 カーソル位置の LSP 検索を妨げない。"
   (let* ((candidates
@@ -171,7 +172,14 @@ DEFAULT は編集可能な初期入力。LSP-P が non-nil なら Global の不�
                                  default)))
     (when (string-blank-p input)
       (user-error "検索する名前を入力してください"))
-    input))
+    ;; global -P は POSIX 拡張正規表現。Emacs の regexp-quote とは
+    ;; 括弧などの扱いが異なる。候補にない自由入力は正規表現のまま渡す。
+    (if (and (equal flag "-P") (member input candidates))
+        (concat "^" (replace-regexp-in-string
+                     (rx (any "[]\\.^$*+?(){}|"))
+                     (lambda (char) (concat "\\" char)) input t t)
+                "$")
+      input)))
 
 (defun my/gtags--show (fetcher &optional alist)
   "FETCHER の結果を、1 件でも明示選択してから表示する.
