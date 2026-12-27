@@ -21,6 +21,16 @@
            (cleaned (delete dir entries)))
       (setenv "PATH" (string-join (cons dir cleaned) path-separator)))))
 
+(defun my/copilot--read-nvm-alias (file)
+  "FILE が読み出せる通常ファイルなら、前後の空白を除いた内容を返す。
+別名のディレクトリや削除済みのファイルは読み飛ばし、他の導入先を探す。"
+  (condition-case nil
+      (when (file-regular-p file)
+        (with-temp-buffer
+          (insert-file-contents file)
+          (string-trim (buffer-string))))
+    (file-error nil)))
+
 (defun my/copilot--resolve-nvm-alias (alias-value nvm-dir &optional depth)
   "ALIAS-VALUE を再帰的に解決し、バージョン文字列を返す.
 NVM-DIR は nvm のルート。DEPTH はループ防止用（最大 10）.
@@ -34,14 +44,9 @@ NVM-DIR は nvm のルート。DEPTH はループ防止用（最大 10）.
         alias-value)
        ;; 名前エイリアス → NVM-DIR/alias/<name> を読んで再帰
        ((not (string-empty-p alias-value))
-        (let ((alias-file (expand-file-name (concat "alias/" alias-value) nvm-dir)))
-          (when (file-exists-p alias-file)
-            (let ((next (string-trim
-                         (with-temp-buffer
-                           (insert-file-contents alias-file)
-                           (buffer-string)))))
-              (unless (string-empty-p next)
-                (my/copilot--resolve-nvm-alias next nvm-dir (1+ depth)))))))))))
+        (when-let* ((alias-file (expand-file-name (concat "alias/" alias-value) nvm-dir))
+                    (next (my/copilot--read-nvm-alias alias-file)))
+          (my/copilot--resolve-nvm-alias next nvm-dir (1+ depth))))))))
 
 (defun my/copilot-setup-node-path ()
   "Node.js のパスを検出し PATH 先頭に追加する.
@@ -54,13 +59,9 @@ NVM-DIR は nvm のルート。DEPTH はループ防止用（最大 10）.
   ;; 2. nvm（フォールバック: default エイリアスから解決）
   (let* ((nvm-dir (or (getenv "NVM_DIR") (expand-file-name ".nvm" "~")))
          (nvm-alias-file (expand-file-name "alias/default" nvm-dir)))
-    (when (file-exists-p nvm-alias-file)
-      (let* ((alias-value (string-trim
-                           (with-temp-buffer
-                             (insert-file-contents nvm-alias-file)
-                             (buffer-string))))
-             ;; 再帰的にエイリアスを解決（"lts/*" → "lts/krypton" → "v24.13.0" 等）
-             (resolved (my/copilot--resolve-nvm-alias alias-value nvm-dir)))
+    (when-let* ((alias-value (my/copilot--read-nvm-alias nvm-alias-file)))
+      ;; 再帰的にエイリアスを解決（"lts/*" → "lts/krypton" → "v24.13.0" 等）
+      (let ((resolved (my/copilot--resolve-nvm-alias alias-value nvm-dir)))
         (when resolved
           (let* ((version (if (string-prefix-p "v" resolved)
                               resolved

@@ -378,6 +378,28 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
       (should-error (my/split-window-horizontally-n n) :type 'user-error)
       (should-error (my/split-window-vertically-n n) :type 'user-error))))
 
+(ert-deftest my-test-audit-nvm-unusable-alias ()
+  "default 自体や参照先がディレクトリでも fnm の探索を続ける。"
+  :tags '(:audit)
+  (let* ((root (make-temp-file "my-test-nvm-" t))
+         (alias (expand-file-name "alias/default" root))
+         (process-environment (copy-sequence process-environment)))
+    (unwind-protect
+        (progn
+          (setenv "NVM_DIR" root)
+          (make-directory (expand-file-name "alias/lts" root) t)
+          (dolist (kind '(directory indirect))
+            (if (eq kind 'directory)
+                (make-directory alias)
+              (delete-directory alias)
+              (with-temp-file alias (insert "lts\n")))
+            (let (paths)
+              (cl-letf (((symbol-function 'my/copilot--prepend-to-path)
+                         (lambda (dir) (push dir paths))))
+                (my/copilot-setup-node-path))
+              (should (string-suffix-p "/fnm/aliases/default/bin" (car paths))))))
+      (delete-directory root t))))
+
 (ert-deftest my-test-audit-nvm-version-boundary ()
   :tags '(:audit)
   (let ((root (make-temp-file "my-test-nvm-" t)) (process-environment (copy-sequence process-environment)))
