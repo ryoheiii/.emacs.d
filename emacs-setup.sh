@@ -1398,7 +1398,10 @@ extract_package() (
     # 旧配置が残る場合も、次の起動で古い eln を再移行しないよう除く。
     local cache_dir
     for cache_dir in "$VAR_DIR/cache/eln-cache" "$VAR_DIR/package/eln-cache" "$VAR_DIR/packages/eln-cache"; do
-        if [ -d "$cache_dir" ] && [ ! -L "$cache_dir" ]; then
+        # 末端だけでなく var とその直下のリンクも越えて削除しない。
+        if [ -L "$VAR_DIR" ] || [ -L "${cache_dir%/*}" ] || [ -L "$cache_dir" ]; then
+            echo "Skipping $cache_dir (symlink)." >&2
+        elif [ -d "$cache_dir" ]; then
             echo "Removing $cache_dir ..."
             rm -rf "${cache_dir:?}"
         fi

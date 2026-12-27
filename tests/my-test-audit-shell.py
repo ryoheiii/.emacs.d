@@ -800,6 +800,27 @@ class AuditShellTests(unittest.TestCase):
         self.assertEqual((external / 'keep').read_text(), 'keep')
         self.assertEqual((package / 'unknown-data').read_bytes(), b'unrecoverable')
 
+    def test_extract_keeps_eln_cache_under_linked_parents(self):
+        """現行・旧配置とも、親のリンクを越えてキャッシュを削除しない。"""
+        self.package_tree()
+        self.assertEqual(self.setup_cmd('--packing-package').returncode, 0)
+        for part in ('var', 'var/cache', 'var/package', 'var/packages'):
+            with self.subTest(part=part):
+                link = self.repo / part
+                external = self.root / 'external' / link.name
+                base = external / 'cache' if part == 'var' else external
+                marker = base / 'eln-cache/keep'
+                marker.parent.mkdir(parents=True)
+                marker.write_text('keep')
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(external)
+                result = self.setup_cmd('--extract-package')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(link.is_symlink())
+                link.unlink()
+                self.assertTrue(marker.is_file())
+                self.assertEqual(marker.read_text(), 'keep')
+
     def test_review_publication_failure_restores_all_old_outputs(self):
         prompt, reply, session = (self.root / name for name in ('prompt', 'reply', 'session'))
         prompt.write_text('review')
