@@ -84,6 +84,7 @@ make test-startup   # 起動確認だけ
 `my-test-plugins-live.el` はスニペット、Undo ツリー、名前変更、表示切替、文書挿入、
 構文着色と利用可能な Migemo／辞書コマンドを実行する。
 `my-test-project-tools-live.el` は実 Git と検索コマンドを使い、Magit・diff-hl・Consult・Embark を検査する。
+保存時と再起動時のそれぞれで完走を記録し、途中で終了した場合は終了コードが 0 でも失敗とする。
 未知の warning に加え、`*Messages*` にだけ記録される非同期プロセス／タイマーエラーも失敗とする。
 
 - `STRAIGHT_DIR` で日常使いのキャッシュを指定した場合は、そのキャッシュを使う Emacs を起動したまま実行しない。

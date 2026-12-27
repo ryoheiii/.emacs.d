@@ -16,6 +16,14 @@
   "検証プロセス内ではログを切り詰めず、早い時点の非同期エラーも残す。"
   (setq message-log-max t))
 
+(defun my-test-live-guard-finish (success)
+  "検査が SUCCESS のときだけ今回の起動の完走を記録して終了する。"
+  (when success
+    (with-temp-file (expand-file-name
+                     (concat "tty-complete-" (getenv "MY_TTY_TEST_PHASE"))
+                     user-emacs-directory)))
+  (kill-emacs (if success 0 1)))
+
 (defun my-test-live-guard-errors (&optional buffer)
   "BUFFER に記録された既知の非同期エラー行を返す。既定は *Messages*。"
   (with-current-buffer (or buffer "*Messages*")

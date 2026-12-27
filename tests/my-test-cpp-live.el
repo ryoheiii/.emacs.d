@@ -332,7 +332,7 @@
                            (ert-stats-total stats) (ert-stats-completed-unexpected stats)
                            (ert-stats-skipped stats) (length warnings) (length async-errors))
                    #'external-debugging-output)
-            (kill-emacs (if failed 1 0))))
+            (my-test-live-guard-finish (not failed))))
       (error
        (princ (format "CPP_LIVE runner-error=%S\n" err) #'external-debugging-output)
        (kill-emacs 1)))))
