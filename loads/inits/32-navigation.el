@@ -7,6 +7,7 @@
 ;; 遅延ロード先とプラットフォーム固有定義をコンパイラへ伝える。
 (declare-function neo-global--window-exists-p "neotree")
 (declare-function migemo-init "migemo")
+(defvar orderless-matching-styles)
 
 ;; project-root は autoload されないため、コンパイラ警告のみ declare で抑える
 ;; (実行時は project-current の autoload が project.el をロードする)
@@ -35,7 +36,13 @@
   (migemo-regex-dictionary nil)
   (migemo-coding-system 'utf-8-unix)
   :config
-  (migemo-init))
+  ;; 99-private.el で変更できるよう、遅延ロード時に実際の辞書を確認する。
+  (when (and (stringp migemo-dictionary)
+             (file-regular-p migemo-dictionary)
+             (file-readable-p migemo-dictionary))
+    (migemo-init)
+    (with-eval-after-load 'orderless
+      (add-to-list 'orderless-matching-styles 'orderless-migemo))))
 
 ;;;; Neotree - ファイルツリー表示とナビゲーション
 (use-package neotree
