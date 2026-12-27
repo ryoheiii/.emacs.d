@@ -1345,11 +1345,15 @@ Global、xref、候補取得、補完入力の呼び出しをそれぞれ *-call
                    (lambda (program _in _out _display &rest args)
                      (should (equal program "global"))
                      (push args calls)
-                     (insert "sample\nmemory_pool_allocate\n")
+                     (insert (if (member "--print0" args)
+                                 "sample\0memory_pool_allocate\0"
+                               "sample\nmemory_pool_allocate\n"))
                      0)))
           (should (equal (sort (my/gtags--candidates flag) #'string<)
                          '("memory_pool_allocate" "sample"))))
-        (should (equal calls (list (list "-c" flag "--" ""))))))))
+        (should (equal calls (list (if (equal flag "-P")
+                                       '("-c" "-P" "--print0" "--" "")
+                                     (list "-c" flag "--" "")))))))))
 
 (ert-deftest my-test-cpp-config-gtags-candidate-process-status ()
   "候補の一致なしは空、実行失敗・異常終了は user-error にする."
@@ -1409,7 +1413,7 @@ Global、xref、候補取得、補完入力の呼び出しをそれぞれ *-call
         (should (equal probes (make-list 2 (list "global" t default-directory))))
         (should (equal (reverse calls)
                        '(("-c" "-d" "--" "")
-                         ("--result=grep" "--encode-path=:%" "-d" "--" "sample"))))
+                         ("--result=grep" "--encode-path=:%\n" "-d" "--" "sample"))))
         (should (equal update (list default-directory "global" '("-uv"))))))))
 
 (ert-deftest my-test-cpp-config-gtags-real-file-patterns ()
@@ -1424,12 +1428,16 @@ Global、xref、候補取得、補完入力の呼び出しをそれぞれ *-call
             (setenv name nil))
           (make-directory "src")
           (make-directory "other/src" t)
-          (dolist (file '("src/a+b.c" "other/src/a+b.c" "src/ab.c" "src/a[1].c" "src/a1.c"))
+          (dolist (file '("src/a+b.c" "other/src/a+b.c" "src/ab.c" "src/a[1].c" "src/a1.c"
+                          "src/odd\nname.c" "name.c" "src/odd%0aname.c"))
             (with-temp-file file (insert "/* fixture */\n")))
           (should (zerop (call-process "gtags" nil nil nil)))
+          (should (member "src/odd\nname.c" (my/gtags--candidates "-P")))
           (pcase-dolist (`(,query . ,expected)
                          '(("src/a+b.c" . "src/a+b.c")
                            ("src/a[1].c" . "src/a[1].c")
+                           ("src/odd\nname.c" . "src/odd\nname.c")
+                           ("src/odd%0aname.c" . "src/odd%0aname.c")
                            ("^src/a[0-9]\\.c$" . "src/a1.c")))
             (let (files)
               (cl-letf (((symbol-function 'completing-read) (lambda (&rest _) query))
@@ -1460,7 +1468,9 @@ Global、xref、候補取得、補完入力の呼び出しをそれぞれ *-call
                          '("main" "memory_pool_allocate")))
           (should (equal (my/gtags--candidates "-r") '("memory_pool_allocate")))
           (should (equal (my/gtags--candidates "-s") '("external_value")))
-          (should (equal (my/gtags--candidates "-P") '("sample.c"))))
+          (should (equal (my/gtags--candidates "-P") '("sample.c")))
+          (should-not (my/gtags--run "-d" "missing_symbol"))
+          (should-error (my/gtags--run "-d" "[") :type 'user-error))
       (delete-directory root t))))
 
 ;;;; 候補キャッシュと ggtags 補完の共有
@@ -1680,7 +1690,7 @@ TRAMP へ接続させないため `file-remote-p' だけを差し替える。"
   :tags '(:cpp-config)
   (my-test-cpp-config--with-gtags-cache
     (let ((other (file-name-as-directory
-                  (make-temp-file "my-test-gtags-cache-other-" t))))
+                  (make-temp-file "my-test-gtags-cache-other-" t " "))))
       (unwind-protect
           (cl-flet ((c-count () (my-test-cpp-config--global-count calls "-c"))
                     (keys () (mapcar (lambda (entry) (take 2 (car entry)))
@@ -1752,10 +1762,10 @@ TRAMP へ接続させないため `file-remote-p' だけを差し替える。"
   "列挙の失敗は保持せず次回やり直し、一致なし (終了コード 1) の空結果は保持する."
   :tags '(:cpp-config)
   (my-test-cpp-config--with-gtags-cache
-    (setq c-status 2)
+    (setq c-status 1 c-output "global: invalid regular expression.\n")
     (should-error (my/gtags--candidates "-d") :type 'user-error)
     (should-not my/gtags--candidates-cache)
-    (setq c-status 0)
+    (setq c-status 0 c-output "sample\nmemory_pool_allocate\n")
     (should (equal (my/gtags--candidates "-d") '("sample" "memory_pool_allocate")))
     (should (= (my-test-cpp-config--global-count calls "-c") 2)))
   (my-test-cpp-config--with-gtags-cache
@@ -2220,14 +2230,20 @@ jsonrpc-process-connection を実際に作り、要求層をスタブせずに�
               ((symbol-function 'ff-find-other-file)
                (lambda (&rest _) (push (symbol-value 'ff-always-try-to-create) ff-calls)))
               ((symbol-function 'xref-push-marker-stack) #'ignore))
-      ;; LSP が対を返す
+      ;; 実在する対にだけ移動する。削除後に同じ URI が返っても新規作成しない。
       (my-test-cpp-config--with-lsp-stubs t
           `((:textDocument/switchSourceHeader . ,(concat "file://" root "/a.h")))
+        (with-temp-file (expand-file-name "a.h" root) (insert "int callee();\n"))
         (my/lsp-find-other-file)
         (should (equal (mapcar #'car requests) '(:textDocument/switchSourceHeader)))
         (should (equal visited (list (expand-file-name "a.h" root))))
-        (should-not ff-calls))
-      (setq visited nil)
+        (should-not ff-calls)
+        (setq visited nil)
+        (delete-file (expand-file-name "a.h" root))
+        (my/lsp-find-other-file)
+        (should-not visited)
+        (should (equal ff-calls '(nil))))
+      (setq ff-calls nil)
       ;; 対が無い (null、空文字列)、要求失敗、非 LSP、C-u はいずれも ff (新規作成なし)
       (dolist (missing '(nil ""))
         (my-test-cpp-config--with-lsp-stubs t
@@ -2373,7 +2389,7 @@ jsonrpc-process-connection を実際に作り、要求層をスタブせずに�
             (should (equal message-text "シンボル no_such_symbol_22 は見つかりません"))
             (should (equal (nreverse global-args)
                            (mapcar (lambda (pattern)
-                                     (list "--result=grep" "--encode-path=:%"
+                                     (list "--result=grep" "--encode-path=:%\n"
                                            "--grep" "--" pattern))
                                    '("foo.*bar" "^int foo[[:digit:]]*bar.*}$"
                                      "foo12bar" "no_such_symbol_22"))))))

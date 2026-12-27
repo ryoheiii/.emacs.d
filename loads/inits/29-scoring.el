@@ -59,12 +59,12 @@
   (advice-add 'prescient-sort :around #'my/prescient-limit-flx)
 
   (defun my/clear-flx-cache ()
-    (clrhash my/flx-cache))
+    "スコアと、Flx が候補ごとに保持する解析結果をまとめて解放する。"
+    (clrhash my/flx-cache)
+    (setq flx-file-cache (flx-make-filename-cache)))
 
-  ;; キャッシュを1時間ごとにクリア
-  (defvar my/flx-cache-timer nil)
-  (setq my/flx-cache-timer
-        (run-with-timer 3600 3600 #'my/clear-flx-cache)))
+  ;; 設定を再評価してもタイマーを重複して登録しない。
+  (defvar my/flx-cache-timer (run-with-timer 3600 3600 #'my/clear-flx-cache)))
 
 ;;; Prescient - 補完履歴とスコアリング
 (use-package prescient

@@ -147,6 +147,20 @@
       (should-not (my/get-flx-score "candidate" "missing"))
       (should (= calls 3)))))
 
+(ert-deftest my-test-deferred-flx-cache-release ()
+  "定期クリアで候補ごとの解析結果も放し、再計算のスコアを保つ。"
+  :tags '(:deferred)
+  (require 'flx)
+  (let* ((my/flx-cache (make-hash-table :test 'equal))
+         (flx-file-cache (flx-make-filename-cache))
+         (name "src/alpha_beta.c")
+         (score (my/get-flx-score name "abc")))
+    (should (integerp score))
+    (should (gethash name flx-file-cache))
+    (my/clear-flx-cache)
+    (should-not (gethash name flx-file-cache))
+    (should (equal score (my/get-flx-score name "abc")))))
+
 (ert-deftest my-test-deferred-flx-cache-retries-errors ()
   :tags '(:deferred)
   (require 'flx)

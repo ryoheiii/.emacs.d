@@ -206,7 +206,8 @@ LSP 管理下なら clangd の switchSourceHeader を使う (src/ と include/ �
                      (my/gtags--lsp-p)
                      (my/lsp-nav--switch-source-header))))
     ;; 先に積むと、対がない場合や中止時も「進む」履歴が消える。
-    (prog1 (if target
+    ;; clangd の索引に削除済みのパスが残る場合も、新規バッファは作らない。
+    (prog1 (if (and target (or (get-file-buffer target) (file-regular-p target)))
                (find-file target)
              (let ((ff-always-try-to-create nil))
                (ff-find-other-file)))

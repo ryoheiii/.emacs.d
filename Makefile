@@ -395,12 +395,13 @@ check-lockfile:
 	@python3 tests/my-check-lockfile.py loads/straight/versions/default.el "$(STRAIGHT_REPOS)" $(foreach repo,$(LOCK_ALLOW_MISSING),--allow-missing $(repo))
 
 # 導入先は必須。固定タグの取得元は my-treesit.el のみで管理する。
-install-test-grammars: | prepare-straight
+install-test-grammars:
 	@set -eu; \
 	test -n "$(TEST_TREESIT_DIR)"; \
 	mkdir -p "$(TEST_TREESIT_DIR)"; \
 	$(prepare_test_root) \
 	$(EMACS) $(EMACS_TEST_OPTIONS) \
+		--eval '(setq my/treesit-setup-only t)' \
 		-l "$$test_root/early-init.el" \
 		--eval "(setq my/treesit-grammar-dir (expand-file-name \"$(TEST_TREESIT_DIR)/\"))" \
 		-l "$$test_root/loads/site-elisp/my-treesit.el" \

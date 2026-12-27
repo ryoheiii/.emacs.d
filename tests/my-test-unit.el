@@ -103,6 +103,29 @@
       (should (equal (my-test-unit--read my-backup-dir (file-name-nondirectory name))
                      "本文")))))
 
+(ert-deftest my-test-unit-auto-save-newline-in-directory ()
+  "元のディレクトリ名に改行があっても自動保存先がずれない。"
+  :tags '(:unit)
+  (let* ((buffer-file-name (my-set-temp "a\nb/file.txt"))
+         (auto (make-auto-save-file-name)))
+    (should (equal (file-name-directory auto) my-backup-dir))
+    (write-region "本文" nil auto nil 'silent)
+    (should (equal (my-test-unit--read my-backup-dir (file-name-nondirectory auto))
+                   "本文"))))
+
+(ert-deftest my-test-unit-backup-compressed-file ()
+  "短縮された世代バックアップも Emacs が展開して読める。"
+  :tags '(:unit)
+  (skip-unless (executable-find "gzip"))
+  (let* ((file (my-set-temp "!sample.txt.gz"))
+         (version-control t)
+         (backup (car (find-backup-file-name file))))
+    (with-temp-file file (insert "元の本文\n"))
+    (copy-file file backup)
+    (should (equal (file-newest-backup file) backup))
+    (should (equal (my-test-unit--read my-backup-dir (file-name-nondirectory backup))
+                   "元の本文\n"))))
+
 (ert-deftest my-test-unit-compression-in-spaced-directory ()
   "一時ディレクトリの空白で圧縮の出力先が分割されず、本文を復元できる。"
   :tags '(:unit)

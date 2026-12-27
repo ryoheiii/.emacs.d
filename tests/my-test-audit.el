@@ -249,6 +249,19 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
         (widen)
         (should (equal (buffer-string) (concat "barfoo " new " foobar foo")))))))
 
+(ert-deftest my-test-audit-rename-truncated-source ()
+  "範囲端で欠けた識別子から、別の短い識別子を置換しない。"
+  :tags '(:audit)
+  (with-temp-buffer
+    (insert "barfoo foo foobar")
+    (narrow-to-region 4 15)
+    (cl-letf (((symbol-function 'read-string) (lambda (&rest _) (ert-fail "入力前に中止する"))))
+      (dolist (pos '(5 13))
+        (goto-char pos)
+        (should-error (my-symbol-overlay-rename-visible) :type 'user-error)
+        (should-error (my-symbol-overlay-rename-in-function) :type 'user-error)))
+    (should (equal (buffer-string) "foo foo foo"))))
+
 (ert-deftest my-test-audit-rename-partially-hidden-symbol ()
   :tags '(:audit)
   (with-temp-buffer
@@ -302,7 +315,7 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
   (dolist (file '("./main.cpp" "./dir%3a12%3a/main%25.cpp"))
     (cl-letf (((symbol-function 'call-process)
                (lambda (_program _in _out _display &rest args)
-                 (should (member "--encode-path=:%" args))
+                 (should (member "--encode-path=:%\n" args))
                  (insert file ":12:printf(\"host:8080:ready\");\n") 0)))
       (let* ((item (car (my/gtags--run "-d" "symbol")))
              (loc (xref-item-location item)))

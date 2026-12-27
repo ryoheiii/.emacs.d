@@ -114,7 +114,9 @@
 ;; fresh 環境や --clean 後でも auto-save が失敗しないよう事前に作成する
 (make-directory my-backup-dir t)
 (add-to-list 'backup-directory-alist (cons "." my-backup-dir))
-(setq auto-save-file-name-transforms `((".*" ,my-backup-dir t)))
+;; 元のパスは改行を含めて置換し、保存先のバックスラッシュは文字通りに扱う。
+(setq auto-save-file-name-transforms
+      `((,(rx bos (* anything) eos) ,(replace-quote my-backup-dir) t)))
 
 ;; Emacs は / を !、! を !! に変換するため、a!/b と a/!b が同じ名前になる。
 ;; 衝突する場合と長すぎる場合だけ元のパスから短い名前を作り、通常の復旧名を保つ。
@@ -134,7 +136,11 @@
 (defun my/backup-base-name (original file)
   (let ((name (funcall original file)))
     (if-let* ((short (my/backup-short-name file name 240)))
-        (my-set-backup short)
+        ;; コピーした圧縮データを再び開くとき、jka-compr が拡張子で形式を判定する。
+        (my-set-backup short
+                       (when (eq (find-file-name-handler name 'insert-file-contents)
+                                 'jka-compr-handler)
+                         (file-name-extension name t)))
       name)))
 (advice-add 'make-backup-file-name-1 :around #'my/backup-base-name)
 
@@ -207,19 +213,19 @@
 ;; bootstrap.el が本変数を見て straight-live-modifications-mode を切り替えるので、
 ;; 必ず bootstrap のロードより前に設定する。
 (setq straight-check-for-modifications '(check-on-save find-when-checking only-once))
-;; 'straight.el' のインストール
+;; 文法だけを導入するバッチ処理は straight.el の取得・起動を必要としない。
 (defvar bootstrap-version)
-(let ((bootstrap-file
-       (my-set-straight "repos/straight.el/bootstrap.el"))
-      (bootstrap-version 7))
-  (unless (file-exists-p bootstrap-file)
-    (with-current-buffer
-        (url-retrieve-synchronously
-         "https://raw.githubusercontent.com/radian-software/straight.el/develop/install.el"
-         'silent 'inhibit-cookies)
-      (goto-char (point-max))
-      (eval-print-last-sexp)))
-  (load bootstrap-file nil 'nomessage))
+(unless (and noninteractive (bound-and-true-p my/treesit-setup-only))
+  (let ((bootstrap-file (my-set-straight "repos/straight.el/bootstrap.el"))
+        (bootstrap-version 7))
+    (unless (file-exists-p bootstrap-file)
+      (with-current-buffer
+          (url-retrieve-synchronously
+           "https://raw.githubusercontent.com/radian-software/straight.el/develop/install.el"
+           'silent 'inhibit-cookies)
+        (goto-char (point-max))
+        (eval-print-last-sexp)))
+    (load bootstrap-file nil 'nomessage)))
 
 (provide 'early-init)
 ;;; early-init.el ends here
