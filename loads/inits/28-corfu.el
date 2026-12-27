@@ -41,17 +41,18 @@
               ;; read-passwd は遅延ロード。通常の compile 等から先に来ても安全に判定する。
               (and (boundp 'read-passwd-map)
                    (eq (current-local-map) read-passwd-map))
-              (eq (current-local-map) minibuffer-local-map)))))
-  :config
-  ;; c-mode などの一部のモードではタブに `c-indent-line-or-region` が割り当てられているので、
-  ;; 補完が出るように `indent-for-tab-command` に置き換える。
-  ;; c-ts-mode / c++-ts-mode は TAB を再束縛せず `tab-always-indent' がそのまま効くため、
-  ;; ts モード用のフックは不要（これは cc-mode 固有の事情への対処である）。
-  (defun my/corfu-remap-tab-command ()
-    (keymap-global-set "<remap> <c-indent-line-or-region>" #'indent-for-tab-command))
-  (add-hook 'c-mode-hook #'my/corfu-remap-tab-command)
-  (add-hook 'c++-mode-hook #'my/corfu-remap-tab-command)
-  (add-hook 'java-mode-hook #'my/corfu-remap-tab-command))
+              (eq (current-local-map) minibuffer-local-map))))))
+
+;; 同じインデント関数を使う他言語の TAB を変えず、C/C++・Java で補完を使う。
+;; ts モードでは標準の TAB に `tab-always-indent' がそのまま効く。
+(use-package cc-mode
+  :straight nil
+  :bind (:map c-mode-map
+              ([remap c-indent-line-or-region] . indent-for-tab-command)
+              :map c++-mode-map
+              ([remap c-indent-line-or-region] . indent-for-tab-command)
+              :map java-mode-map
+              ([remap c-indent-line-or-region] . indent-for-tab-command)))
 
 ;;; Corfu-terminal - 標準の tty 子フレームがない Emacs で端末補完を有効化
 (use-package corfu-terminal

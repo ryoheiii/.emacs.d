@@ -26,6 +26,20 @@
     (should (equal completion-styles '(orderless-fast basic)))
     (should (memq 'corfu-auto--post-command post-command-hook))))
 
+(ert-deftest my-test-deferred-corfu-tab-remap-scope ()
+  "C/C++・Java で TAB 補完を使っても、開いている他の言語の TAB は変えない。"
+  :tags '(:deferred)
+  (require 'corfu)
+  (with-temp-buffer
+    (objc-mode)
+    (should (eq (key-binding (kbd "TAB")) #'c-indent-line-or-region))
+    (dolist (mode '(c-mode c++-mode java-mode))
+      (with-temp-buffer
+        (funcall mode)
+        (should (eq (key-binding (kbd "TAB")) #'indent-for-tab-command)))
+      (should (eq (key-binding (kbd "TAB")) #'c-indent-line-or-region))
+      (should-not (command-remapping 'c-indent-line-or-region nil (list global-map))))))
+
 (ert-deftest my-test-deferred-corfu-restores-completion-styles ()
   "Corfu を切ったら有効化前の補完設定に戻し、利用中の明示変更も残す。"
   :tags '(:deferred)
