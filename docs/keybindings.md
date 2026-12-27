@@ -266,6 +266,7 @@ eglot（clangd）が接続しているバッファでは、コードの解析結
 | `C-c C-v t` | `markdown-toc-generate-toc` | 目次を生成 |
 | `C-c TAB` | `my-markdown-insert-tab` | 4 スペースを挿入。`C-c C-i` と同じキーのため、Markdown では `hippie-expand` より優先される |
 
+mdh と Pandoc のどちらでも、出力先の HTML に未保存の編集がある場合や、出力先が元の Markdown と同じファイルを指す場合は変換を中止する。
 mdh は未保存の変更を保存してから、Markdown と同じ場所へ同名の `.html` を出力する。
 ファイル未指定のバッファは先に保存する。TRAMP のファイルは従来の変換を使用する。
 mdh が失敗するか出力が空の場合は既存の HTML を保持し、 `*mdh*` にログを表示する。必要なら `C-u C-c C-c e` で再実行する。

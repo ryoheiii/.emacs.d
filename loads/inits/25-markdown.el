@@ -8,6 +8,7 @@
 ;; 遅延ロード先とプラットフォーム固有定義をコンパイラへ伝える。
 (declare-function my-markdown-load-css "my-markdown")
 (declare-function my-markdown-pandoc-command "my-markdown")
+(declare-function my/markdown-quote-pandoc-args "my-markdown")
 
 ;;; markdown-mode - 編集、表示、HTML 出力
 (use-package markdown-mode
@@ -38,6 +39,8 @@
   (require 'my-markdown)
   ;; Pandoc コマンドと CSS を遅延設定（markdown-mode ロード時に初めて構築）
   (setq markdown-command (my-markdown-pandoc-command))
+  (unless (advice-member-p #'my/markdown-quote-pandoc-args 'markdown)
+    (advice-add 'markdown :around #'my/markdown-quote-pandoc-args))
   (setq markdown-xhtml-header-content
         (format "<meta charset='utf-8'>\n
                 <meta name='viewport' content='width=device-width, initial-scale=1'>\n
