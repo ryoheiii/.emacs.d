@@ -2145,11 +2145,12 @@ jsonrpc-process-connection を実際に作り、要求層をスタブせずに�
         (should (equal visited (list (expand-file-name "a.h" root))))
         (should-not ff-calls))
       (setq visited nil)
-      ;; 対が無い (null)、要求失敗、非 LSP、C-u はいずれも ff (新規作成なし)
-      (my-test-cpp-config--with-lsp-stubs t
-          '((:textDocument/switchSourceHeader . nil))
-        (my/lsp-find-other-file)
-        (should (= (length requests) 1)))
+      ;; 対が無い (null、空文字列)、要求失敗、非 LSP、C-u はいずれも ff (新規作成なし)
+      (dolist (missing '(nil ""))
+        (my-test-cpp-config--with-lsp-stubs t
+            `((:textDocument/switchSourceHeader . ,missing))
+          (my/lsp-find-other-file)
+          (should (= (length requests) 1))))
       (my-test-cpp-config--with-lsp-stubs t
           `((:textDocument/switchSourceHeader
              . ,(my-test-cpp-config--lsp-error -32601 "method not found")))
@@ -2162,7 +2163,40 @@ jsonrpc-process-connection を実際に作り、要求層をスタブせずに�
         (my/lsp-find-other-file '(4))
         (should-not requests))
       (should-not visited)
-      (should (equal ff-calls '(nil nil nil nil))))))
+      (should (equal ff-calls '(nil nil nil nil nil))))))
+
+(ert-deftest my-test-cpp-config-lsp-other-file-history ()
+  "ヘッダ切替で移動したときだけ履歴を残し、失敗・中止・対なしでも進む履歴を保つ。"
+  :tags '(:cpp-config)
+  (save-window-excursion
+    (with-temp-buffer
+      (let ((source (current-buffer))
+            (xref--history (cons nil nil))
+            (xref-history-storage #'xref-global-history))
+        (insert "int value;")
+        (goto-char 5)
+        (with-temp-buffer
+          (let ((target (current-buffer)))
+            (switch-to-buffer source)
+            (cl-letf (((symbol-function 'ff-find-other-file)
+                       (lambda () (switch-to-buffer target))))
+              (my/lsp-find-other-file '(4)))
+            (should (eq (current-buffer) target))
+            (xref-go-back)
+            (should (eq (current-buffer) source))
+            (should (= (point) 5))
+            (cl-letf (((symbol-function 'ff-find-other-file) #'ignore))
+              (my/lsp-find-other-file '(4)))
+            (cl-letf (((symbol-function 'ff-find-other-file)
+                       (lambda () (user-error "切替失敗"))))
+              (should-error (my/lsp-find-other-file '(4)) :type 'user-error))
+            (cl-letf (((symbol-function 'ff-find-other-file)
+                       (lambda () (signal 'quit nil))))
+              (should (eq (condition-case nil (my/lsp-find-other-file '(4)) (quit 'quit))
+                          'quit)))
+            (should (xref-marker-stack-empty-p))
+            (xref-go-forward)
+            (should (eq (current-buffer) target))))))))
 
 (ert-deftest my-test-cpp-config-lsp-workspace-symbol ()
   "横断シンボル検索は LSP なら workspace/symbol を自前で送り、無ければ GTAGS、それも無ければエラー."

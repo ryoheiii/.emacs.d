@@ -184,7 +184,7 @@ clangd は 20 以降で callHierarchy/outgoingCalls に対応する。それよ�
 
 (defun my/lsp-nav--switch-source-header ()
   "clangd 拡張 switchSourceHeader で対になるファイルのパスを返す.
-対が無い (null) か要求に失敗したときは nil を返し、呼び出し側が ff へ倒す。"
+対が無い (null または空文字列) か要求に失敗したときは nil を返し、呼び出し側が ff へ倒す。"
   (let ((uri (condition-case err
                  (my/lsp-nav--raw-request :textDocument/switchSourceHeader
                                           (eglot--TextDocumentIdentifier))
@@ -192,7 +192,7 @@ clangd は 20 以降で callHierarchy/outgoingCalls に対応する。それよ�
                 (message "switchSourceHeader を利用できません (%s)。ff-find-other-file を使います"
                          (or (alist-get 'jsonrpc-error-message (cdr err)) "不明なエラー"))
                 nil))))
-    (and (stringp uri) (eglot-uri-to-path uri))))
+    (and (stringp uri) (not (string-empty-p uri)) (eglot-uri-to-path uri))))
 
 (defun my/lsp-find-other-file (&optional prefix)
   "ヘッダとソースを切り替える.
@@ -201,14 +201,17 @@ LSP 管理下なら clangd の switchSourceHeader を使う (src/ と include/ �
 `ff-find-other-file' を使う (見つからなくても新規ファイルは作らない)。
 移動前の位置は xref の履歴に積むので `C-t p' で戻れる。"
   (interactive "P")
-  (let ((target (and (not prefix)
+  (let ((origin (point-marker))
+        (target (and (not prefix)
                      (my/gtags--lsp-p)
                      (my/lsp-nav--switch-source-header))))
-    (xref-push-marker-stack)
-    (if target
-        (find-file target)
-      (let ((ff-always-try-to-create nil))
-        (ff-find-other-file)))))
+    ;; 先に積むと、対がない場合や中止時も「進む」履歴が消える。
+    (prog1 (if target
+               (find-file target)
+             (let ((ff-always-try-to-create nil))
+               (ff-find-other-file)))
+      (when (and (marker-buffer origin) (not (eq (marker-buffer origin) (current-buffer))))
+        (xref-push-marker-stack origin)))))
 
 ;;; 横断シンボル検索
 
