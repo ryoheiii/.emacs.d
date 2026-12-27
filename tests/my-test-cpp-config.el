@@ -912,7 +912,7 @@ my/irony-maybe-enable がサーバー未導入時のロードを止めるため�
   :tags '(:cpp-config)
   (let ((my/all-frames-unfocused-p nil)
         (my/focus-change-timer nil)
-        (auto-save--timer (make-timer))
+        (auto-save--timer (timer-create))
         (save-count 0))
     (timer-set-function auto-save--timer #'my/auto-save-visited-save-some-buffers)
     (cl-letf (((symbol-function 'frame-focus-state) (lambda (&optional _f) nil))
