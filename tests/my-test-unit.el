@@ -66,6 +66,43 @@
   :tags '(:unit)
   (should (file-directory-p my-backup-dir)))
 
+(ert-deftest my-test-unit-backup-distinct-paths ()
+  "区切りの前後に ! があっても自動保存と世代バックアップを共有しない。"
+  :tags '(:unit)
+  (let ((version-control t) autosaves backups)
+    (dolist (file (list (my-set-temp "a!/b.txt") (my-set-temp "a/!b.txt")))
+      (let ((buffer-file-name file))
+        (push (make-auto-save-file-name) autosaves)
+        (push (car (find-backup-file-name file)) backups)))
+    (dolist (names (list autosaves backups))
+      (should-not (equal (car names) (cadr names))))
+    ;; バッファ固有の別の保存先を指定した場合は、その設定を尊重する。
+    (let ((buffer-file-name (my-set-temp "a!/b.txt"))
+          (auto-save-file-name-transforms nil)
+          (backup-directory-alist nil))
+      (should (equal (make-auto-save-file-name) (my-set-temp "a!/#b.txt#")))
+      (should (equal (make-backup-file-name buffer-file-name) (my-set-temp "a!/b.txt~"))))))
+
+(ert-deftest my-test-unit-backup-long-paths ()
+  "日本語の深いパスも保存でき、255 バイトに収まる自動保存名は維持する。"
+  :tags '(:unit)
+  (let ((buffer-file-name (concat "/" (make-string 252 ?a))))
+    (should (equal (make-auto-save-file-name)
+                   (my-set-backup "#!" (make-string 252 ?a) "#"))))
+  (let* ((part (make-string 45 ?日))
+         (buffer-file-name (my-set-temp part "/" part "/test.txt"))
+         (version-control t)
+         (auto (make-auto-save-file-name))
+         (backup (car (find-backup-file-name buffer-file-name))))
+    (should (auto-save-file-name-p (file-name-nondirectory auto)))
+    (should (string-suffix-p ".~1~" backup))
+    (dolist (name (list auto backup))
+      (should (equal (file-name-directory name) my-backup-dir))
+      (should (<= (string-bytes (file-name-nondirectory name)) 255))
+      (write-region "本文" nil name nil 'silent)
+      (should (equal (my-test-unit--read my-backup-dir (file-name-nondirectory name))
+                     "本文")))))
+
 (ert-deftest my-test-unit-compression-in-spaced-directory ()
   "一時ディレクトリの空白で圧縮の出力先が分割されず、本文を復元できる。"
   :tags '(:unit)
