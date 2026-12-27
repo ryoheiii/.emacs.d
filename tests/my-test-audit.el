@@ -920,6 +920,27 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
                    (expand-file-name "loads/inits/01-ui.el" user-emacs-directory))))
       (delete-directory root t))))
 
+(ert-deftest my-test-audit-literal-save-keeps-bytes ()
+  "無変換で開いたファイルは明示保存時も空白・改行を含めて保持する。"
+  :tags '(:audit)
+  (let ((file (make-temp-file "my-test-literal-"))
+        (bytes (unibyte-string 65 32 32 10 0 255 9 10 10))
+        buffer)
+    (unwind-protect
+        (progn
+          (with-current-buffer (setq buffer (find-file-noselect file nil t))
+            (should find-file-literally)
+            (insert bytes)
+            (save-buffer))
+          (with-temp-buffer
+            (set-buffer-multibyte nil)
+            (insert-file-contents-literally file)
+            (should (equal (buffer-string) bytes))))
+      (when (buffer-live-p buffer)
+        (with-current-buffer buffer (set-buffer-modified-p nil))
+        (kill-buffer buffer))
+      (delete-file file))))
+
 (ert-deftest my-test-audit-auto-save-visited-keeps-trailing-whitespace ()
   :tags '(:audit)
   ;; idle 自動保存（auto-save-visited-mode のタイマー経路）は入力途中の末尾空白を消さない。

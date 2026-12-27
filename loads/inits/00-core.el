@@ -65,11 +65,12 @@ idle 自動保存では光らせない。"
 ;; シェルスクリプト（shebangがあるファイル）の保存時に実行権を付与
 (add-hook 'after-save-hook 'executable-make-buffer-file-executable-if-script-p)
 
-;; 行末の空白を保存時に削除(markdown はハードブレイク用の末尾空白があるため除外)
 (defun my/delete-trailing-whitespace-except-markdown ()
-  "Markdown 系バッファ以外で行末の空白を削除する。
-idle 自動保存では入力途中の末尾空白を消さないよう何もしない（明示保存で削除する）。"
-  (unless (or my/auto-save-visited-in-progress (derived-mode-p 'markdown-mode))
+  "明示保存時に行末の空白を削除する。
+無変換で開いたファイルのバイト列と Markdown のハードブレイクは保持する。"
+  (unless (or my/auto-save-visited-in-progress
+              find-file-literally
+              (derived-mode-p 'markdown-mode))
     (delete-trailing-whitespace)))
 (add-hook 'before-save-hook #'my/delete-trailing-whitespace-except-markdown)
 
