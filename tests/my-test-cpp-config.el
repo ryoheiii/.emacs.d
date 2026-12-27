@@ -3170,6 +3170,37 @@ NON-ESSENTIAL と BREADCRUMB は advice の適用条件を指定する。"
     (search-forward "token")
     (should (my/symbol-overlay-function-bounds))))
 
+(ert-deftest my-test-cpp-config-rename-cc-comments ()
+  "関数の前後に同じ行のコメントがあっても置換範囲には含めない。"
+  :tags '(:cpp-config)
+  (require 'symbol-overlay)
+  (dolist (mode (my-test-cpp-config--rename-modes))
+    (with-temp-buffer
+      ;; 最終改行のない行コメントも除外する。
+      (insert "/* token */ int f(int token) { return token; } // token")
+      (funcall mode)
+      (goto-char (point-min))
+      (search-forward "token" nil nil 2)
+      (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "value")))
+        (my-symbol-overlay-rename-in-function))
+      (should (equal (buffer-string)
+                     "/* token */ int f(int value) { return value; } // token")))))
+
+(ert-deftest my-test-cpp-config-rename-cc-constructor ()
+  "初期化子の波括弧で範囲が切れるときは、コンストラクタの部分置換を中止する。"
+  :tags '(:cpp-config)
+  (require 'symbol-overlay)
+  (let ((source "C::C(int token) : x{token}, y(token) { use(token); }\n"))
+    (dolist (occurrence '(1 4))
+      (with-temp-buffer
+        (insert source)
+        (c++-mode)
+        (goto-char (point-min))
+        (search-forward "token" nil nil occurrence)
+        (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "value")))
+          (should-error (my-symbol-overlay-rename-in-function) :type 'user-error))
+        (should (equal (buffer-string) source))))))
+
 (ert-deftest my-test-cpp-config-rename-one-function ()
   "同一行の隣の関数やクラス内の別メソッドを置換しない。"
   :tags '(:cpp-config)
