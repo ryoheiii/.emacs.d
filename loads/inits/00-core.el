@@ -65,16 +65,20 @@ idle 自動保存では光らせない。"
 ;; シェルスクリプト（shebangがあるファイル）の保存時に実行権を付与
 (add-hook 'after-save-hook 'executable-make-buffer-file-executable-if-script-p)
 
+(defvar my/preserve-trailing-whitespace nil
+  "変換結果をそのまま保存する間は non-nil。")
+
 (defun my/delete-trailing-whitespace-except-markdown ()
   "明示保存時に行末の空白を削除する。
 無変換で開いたファイルのバイト列、Markdown の改行、パッチの空白は保持する。"
   (unless (or my/auto-save-visited-in-progress
+              my/preserve-trailing-whitespace
               find-file-literally
               (derived-mode-p 'markdown-mode 'diff-mode))
     (delete-trailing-whitespace)))
 (add-hook 'before-save-hook #'my/delete-trailing-whitespace-except-markdown)
 
-;;;; 全フレームのフォーカスアウト時に全バッファを保存して GC
+;;;; 全フレームのフォーカスアウト時に自動保存して GC
 ;; after-focus-change-function は短時間の状態揺れを伴い反復呼び出しされ得る上、
 ;; read-event 内など任意のコンテキストから呼ばれる (同変数の docstring のとおり)。
 ;; 短時間に続く通知をアイドルタイマーでまとめ、全フレームがフォーカスを
@@ -88,8 +92,9 @@ idle 自動保存では光らせない。"
   (setq my/focus-change-timer nil)
   (let ((unfocused (not (seq-some #'frame-focus-state (frame-list)))))
     (when (and unfocused (not my/all-frames-unfocused-p))
-      (let ((my/auto-save-visited-in-progress t))
-        (save-some-buffers "!"))
+      ;; アイドル時と同じ保存関数・除外条件を使い、無効化も尊重する。
+      (when (timerp (bound-and-true-p auto-save--timer))
+        (apply (timer--function auto-save--timer) (timer--args auto-save--timer)))
       (garbage-collect))
     (setq my/all-frames-unfocused-p unfocused)))
 (defun my/after-focus-change ()

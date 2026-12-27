@@ -1076,6 +1076,31 @@ class AuditShellTests(unittest.TestCase):
         self.assertIn('t1_window_setup bare n=1 min=0.1000', result.stdout)
         self.assertNotIn('99.0000', result.stdout)
 
+    def test_bench_rejects_outputs_in_either_work_directory(self):
+        """作業用ディレクトリを作り直しても、両モードの計測結果を失わない。"""
+        self.env.update(BENCH_REPO_ROOT=str(self.root), LOADAVG_MAX='100000', RETRY_MAX='0')
+        self.stub('script', 'echo "MY_BENCH t1_window_setup=0.1"\n')
+        bench = self.root / 'var/cache/bench'
+        alias, external = self.root / 'alias', self.root / 'external'
+        # manifest だけ、または生ログだけが作業場所に入るケースも含める。
+        (bench / 'now/results').mkdir(parents=True)
+        alias.symlink_to(bench / 'now/results')
+        (alias / 'raw').symlink_to(self.root / 'logs')
+        external.mkdir()
+        (external / 'raw').symlink_to(bench / 'bare/logs')
+        for out in (bench / 'bare', Path('var/cache/bench/now/results'), alias, external):
+            with self.subTest(out=out):
+                manifest = self.root / out / 'bare-manifest.tsv'
+                log = self.root / out / 'raw/previous.log'
+                log.parent.resolve().mkdir(parents=True, exist_ok=True)
+                manifest.write_text('previous')
+                log.write_text('keep')
+                result = self.run_cmd('bash', str(ROOT / 'tests/my-bench-run.sh'),
+                                      'bare', '1', str(out), cwd=self.root)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(manifest.read_text(), 'previous')
+                self.assertEqual(log.read_text(), 'keep')
+
     def test_failed_bench_rerun_preserves_previous_manifest(self):
         fake = self.root / 'bench-repo'
         (fake / 'tests').mkdir(parents=True)
@@ -1083,7 +1108,7 @@ class AuditShellTests(unittest.TestCase):
         shutil.copyfile(ROOT / 'tests/my-bench-run.sh', script)
         self.env.update(LOADAVG_MAX='100000', RETRY_MAX='0')
         self.stub('script', 'echo "MY_BENCH t1_window_setup=0.1"\n')
-        out = self.root / 'out'
+        out = fake / 'var/cache/bench/bare-results'
         result = self.run_cmd('bash', str(script), 'bare', '1', str(out))
         self.assertEqual(result.returncode, 0, result.stderr)
         manifest = (out / 'bare-manifest.tsv').read_bytes()

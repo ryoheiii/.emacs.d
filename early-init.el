@@ -116,6 +116,28 @@
 (add-to-list 'backup-directory-alist (cons "." my-backup-dir))
 (setq auto-save-file-name-transforms `((".*" ,my-backup-dir t)))
 
+;; Emacs は / を !、! を !! に変換するため、a!/b と a/!b が同じ名前になる。
+;; 衝突する場合と長すぎる場合だけ元のパスから短い名前を作り、通常の復旧名を保つ。
+(defun my/backup-short-name (file name limit)
+  (when (and file name (equal (file-name-directory name) my-backup-dir)
+             (or (> (string-bytes (file-name-nondirectory name)) limit)
+                 (string-match-p "!/\\|/!" file)))
+    (secure-hash 'sha256 (encode-coding-string (expand-file-name file) 'utf-8-unix))))
+
+(defun my/auto-save-name (name)
+  (if-let* ((short (my/backup-short-name buffer-file-name name 255)))
+      (my-set-backup "#" short "#")
+    name))
+(advice-add 'make-auto-save-file-name :filter-return #'my/auto-save-name)
+
+;; 世代付き・世代なしに共通の名前を決める段階で、末尾の .~番号~ 用に 15 バイト残す。
+(defun my/backup-base-name (original file)
+  (let ((name (funcall original file)))
+    (if-let* ((short (my/backup-short-name file name 240)))
+        (my-set-backup short)
+      name)))
+(advice-add 'make-backup-file-name-1 :around #'my/backup-base-name)
+
 ;;;; オートセーブリスト
 (setq auto-save-list-file-prefix (my-set-history "auto-save-list/.saves-" user-full-name))
 

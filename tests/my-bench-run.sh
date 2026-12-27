@@ -44,10 +44,21 @@ if [ -L "$REPO_ROOT/var" ] || [ -L "$REPO_ROOT/var/cache" ] || [ -L "$REPO_ROOT/
   exit 1
 fi
 
-for cmd in script timeout stty; do
+for cmd in script timeout stty realpath; do
   command -v "$cmd" >/dev/null || { echo "my-bench-run: $cmd が必要です" >&2; exit 1; }
 done
 test "$(uname)" = Linux || { echo "my-bench-run: Linux が必要です" >&2; exit 1; }
+
+# どちらのモードで再計測しても、作業場所の削除に manifest や生ログを巻き込まない。
+bench_dir="$(realpath -m -- "${BENCH_ROOT%/*}")"
+for output in "$OUT_DIR" "$OUT_DIR/raw"; do
+  resolved="$(realpath -m -- "$output")"
+  case "$resolved/" in
+    "$bench_dir/bare/"*|"$bench_dir/now/"*)
+      echo "Error: 計測結果の出力先は作業用の bare/ と now/ の外に指定してください。" >&2
+      exit 1 ;;
+  esac
+done
 
 mkdir -p "$OUT_DIR/raw"
 

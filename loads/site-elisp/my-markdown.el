@@ -66,6 +66,7 @@
 (defvar markdown-export-kill-buffer)
 (defvar markdown-before-export-hook)
 (defvar markdown-after-export-hook)
+(defvar my/preserve-trailing-whitespace)
 
 (defun my/markdown-quote-pandoc-args (original &rest args)
   "ファイル名を渡す設定で Pandoc がシェル経由になる場合だけ引数を引用する。"
@@ -97,6 +98,20 @@
             (rename-file temp target t))
         (when (file-exists-p temp) (delete-file temp))))))
 
+(defun my/markdown-standalone (output)
+  "ファイル入力の外部コマンドにも編集中の内容と範囲を渡す。"
+  (if (and markdown-command-needs-filename
+           (or (stringp markdown-command) (stringp (car-safe markdown-command)))
+           (or (buffer-modified-p) (buffer-narrowed-p) (use-region-p)))
+      (let ((input (make-nearby-temp-file "markdown-" nil ".md")))
+        (unwind-protect
+            (let ((buffer-file-name input))
+              (when (use-region-p) (narrow-to-region (region-beginning) (region-end)))
+              (write-region (point-min) (point-max) input nil 'silent)
+              (markdown-standalone output))
+          (delete-file input)))
+    (markdown-standalone output)))
+
 (defun my/markdown-render-html (html)
   "現在の原稿を HTML バッファに変換し、変換用の編集だけを取り消す。"
   ;; markdown-export は未保存の原稿を全消去して再挿入するため、本文中の
@@ -109,7 +124,7 @@
             (progn
               (activate-change-group changes)
               (run-hooks 'markdown-before-export-hook)
-              (markdown-standalone (buffer-name html)))
+              (my/markdown-standalone (buffer-name html)))
           (cancel-change-group changes))))))
 
 (defun my/markdown-export-pandoc (output)
@@ -123,7 +138,9 @@
           (with-current-buffer source
             (my/markdown-render-html html))
           (run-hooks 'markdown-after-export-hook)
-          (save-buffer))))
+          ;; <pre> などの行末空白は変換結果の一部。
+          (let ((my/preserve-trailing-whitespace t))
+            (save-buffer)))))
     (when (buffer-modified-p) (save-buffer))
     (when markdown-export-kill-buffer (kill-buffer html))
     output))

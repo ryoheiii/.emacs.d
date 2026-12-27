@@ -49,33 +49,30 @@
                                         (format "ファイル名をコピーしました: %s" file-name)))))
 
 ;;; ウィンドウ管理
-;; 上下に分割
-(defun my/split-window-vertically-n (num_wins)
-  "現在のウィンドウを上下に NUM_WINS 個へ分割する。"
-  (interactive (list (if current-prefix-arg
-                         (prefix-numeric-value current-prefix-arg) 2)))
-  (unless (and (integerp num_wins) (>= num_wins 2))
+(defun my/split-window-n (count split size)
+  "SIZE で残りの大きさを測り、SPLIT で COUNT 個に分割する。失敗時は元に戻す。"
+  (unless (and (integerp count) (>= count 2))
     (user-error "分割数は 2 以上の整数を指定してください"))
-  (if (= num_wins 2)
-      (split-window-vertically)
-    (progn
-      (split-window-vertically
-       (- (window-height) (/ (window-height) num_wins)))
-      (my/split-window-vertically-n (- num_wins 1)))))
+  (let ((before (and (> count 2) (current-window-configuration))))
+    (unwind-protect
+        (progn
+          (while (> count 2)
+            (funcall split (- (max 1 (/ (funcall size) count))))
+            (setq count (1- count)))
+          (prog1 (funcall split) (setq before nil)))
+      (when before (set-window-configuration before)))))
 
-;; 左右に分割
-(defun my/split-window-horizontally-n (num_wins)
-  "現在のウィンドウを左右に NUM_WINS 個へ分割する。"
+(defun my/split-window-vertically-n (count)
+  "現在のウィンドウを上下に COUNT 個へ分割する。"
   (interactive (list (if current-prefix-arg
                          (prefix-numeric-value current-prefix-arg) 2)))
-  (unless (and (integerp num_wins) (>= num_wins 2))
-    (user-error "分割数は 2 以上の整数を指定してください"))
-  (if (= num_wins 2)
-      (split-window-horizontally)
-    (progn
-      (split-window-horizontally
-       (- (window-width) (/ (window-width) num_wins)))
-      (my/split-window-horizontally-n (- num_wins 1)))))
+  (my/split-window-n count #'split-window-vertically #'window-total-height))
+
+(defun my/split-window-horizontally-n (count)
+  "現在のウィンドウを左右に COUNT 個へ分割する。"
+  (interactive (list (if current-prefix-arg
+                         (prefix-numeric-value current-prefix-arg) 2)))
+  (my/split-window-n count #'split-window-horizontally #'window-total-width))
 
 ;; 他のウィンドウへ移動、または新規分割
 (defun my/other-window-or-split ()

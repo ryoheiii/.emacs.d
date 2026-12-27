@@ -426,7 +426,18 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
       (my/window-resizer))
     (dolist (n '(0 1 -1))
       (should-error (my/split-window-horizontally-n n) :type 'user-error)
-      (should-error (my/split-window-vertically-n n) :type 'user-error))))
+      (should-error (my/split-window-vertically-n n) :type 'user-error))
+    (delete-other-windows)
+    (dolist (split '(my/split-window-horizontally-n my/split-window-vertically-n))
+      (let ((before (current-window-configuration)))
+        ;; 分割後のウィンドウが最小サイズを下回る指定。
+        (let ((window-min-width 8) (window-min-height 4))
+          (should-error (funcall split (if (eq split 'my/split-window-horizontally-n)
+                                           (window-total-width) (window-total-height)))))
+        (should (compare-window-configurations before (current-window-configuration))))
+      (funcall split 3)
+      (should (= (length (window-list)) 3))
+      (delete-other-windows))))
 
 (ert-deftest my-test-audit-nvm-unusable-alias ()
   "default 自体や参照先がディレクトリでも fnm の探索を続ける。"
@@ -778,6 +789,49 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
             (should (equal (buffer-string) text))))
       (delete-directory directory t))))
 
+(ert-deftest my-test-audit-markdown-uppercase ()
+  "大文字や混在した拡張子でも Markdown の明示改行を保つ。"
+  :tags '(:audit)
+  (dolist (name '("README.MD" "sample.Md" "sample.md"))
+    (with-temp-buffer
+      (setq buffer-file-name (expand-file-name name temporary-file-directory))
+      (set-auto-mode)
+      (should (derived-mode-p 'markdown-mode))
+      (insert "改行  \n")
+      (run-hooks 'before-save-hook)
+      (should (equal (buffer-string) "改行  \n")))))
+
+(ert-deftest my-test-audit-markdown-export-file-input ()
+  "ファイル入力の変換器にも編集中の範囲だけを渡し、出力の空白を保つ。"
+  :tags '(:audit)
+  (require 'markdown-mode)
+  (let* ((dir (make-temp-file "my-test-markdown-" t))
+         (source (expand-file-name "日本語 原稿.md" dir))
+         (text "前\n<pre>本文  \n</pre>\n後\n"))
+    (unwind-protect
+        (with-temp-buffer
+          (markdown-mode)
+          (setq buffer-file-name source)
+          (write-region "旧版\n" nil source nil t)
+          (insert text)
+          (narrow-to-region 3 (- (point-max) 2))
+          (let* ((markdown-command-needs-filename t)
+                 (markdown-command "cat")
+                 saved
+                 (markdown-after-export-hook
+                  (list (lambda ()
+                          (add-hook 'before-save-hook (lambda () (setq saved t)) nil t))))
+                 (output (my-markdown-export t)))
+            (should saved)
+            (with-temp-buffer
+              (insert-file-contents output)
+              (should (search-forward "<pre>本文  \n</pre>" nil t))
+              (should-not (string-match-p "前\n<pre>\\|</pre>\n後" (buffer-string)))))
+          (with-temp-buffer
+            (insert-file-contents source)
+            (should (equal (buffer-string) text))))
+      (delete-directory dir t))))
+
 (ert-deftest my-test-audit-markdown-export-failed-converter ()
   "変換器が途中で失敗しても部分出力を HTML の自動保存対象にしない。"
   :tags '(:audit)
@@ -1078,6 +1132,7 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
   ;; 明示保存は従来どおり削除する。
   (let* ((dir (make-temp-file "my-test-autosave-" t))
          (file (expand-file-name "sample.txt" dir))
+         (was auto-save-visited-mode)
          buffer)
     (when (timerp my/mode-line-flash-timer)
       (cancel-timer my/mode-line-flash-timer))
@@ -1092,12 +1147,24 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
           (should (= (point) (point-max)))
           ;; タイマー経由の保存ではモードラインを光らせない（復元タイマーが立たない）
           (should-not my/mode-line-flash-timer)
-          ;; フォーカス喪失の自動保存でも入力中の空白を残す。
+          ;; フォーカス喪失でも自動保存の無効化とバッファごとの除外を守る。
           (insert "\nint y = ")
-          (let ((my/all-frames-unfocused-p nil)
-                (my/focus-change-timer nil))
-            (cl-letf (((symbol-function 'frame-focus-state) (lambda (&optional _) nil)))
-              (my/handle-focus-change)))
+          (cl-flet ((unfocus ()
+                      (let ((my/all-frames-unfocused-p nil)
+                            (my/focus-change-timer nil))
+                        (cl-letf (((symbol-function 'frame-focus-state) (lambda (&optional _) nil)))
+                          (my/handle-focus-change)))))
+            (auto-save-visited-mode -1)
+            (unfocus)
+            (should (buffer-modified-p))
+            (auto-save-visited-mode 1)
+            (setq-local auto-save-visited-mode nil)
+            (unfocus)
+            (should (buffer-modified-p))
+            (kill-local-variable 'auto-save-visited-mode)
+            (let ((auto-save-visited-predicate #'ignore)) (unfocus))
+            (should (buffer-modified-p))
+            (unfocus))
           (should-not (buffer-modified-p))
           (should (equal (buffer-string) "int x = \nint y = "))
           (should-not my/mode-line-flash-timer)
@@ -1106,6 +1173,7 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
           (should (equal (buffer-string) "int x =\nint y ="))
           ;; 明示保存では従来どおり光らせる
           (should (timerp my/mode-line-flash-timer)))
+      (auto-save-visited-mode (if was 1 -1))
       (when (timerp my/mode-line-flash-timer)
         ;; 復元タイマーを取り消し、その関数を直接呼んで mode-line の色を戻す
         (let ((timer my/mode-line-flash-timer))
