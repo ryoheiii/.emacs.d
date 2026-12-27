@@ -8,6 +8,9 @@
 (declare-function migemo-get-pattern "migemo")
 (declare-function consult--async-p "consult" (fun))
 
+(defvar-local my/corfu-saved-styles nil
+  "Corfu 有効化前の (バッファ固有の設定か . 補完スタイル)。")
+
 ;;; Consult - 多機能ミニバッファ補完
 (use-package consult
   :straight t
@@ -125,9 +128,6 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
     (orderless-define-completion-style orderless-fast
       (orderless-style-dispatchers '(orderless-fast-dispatch))
       (orderless-matching-styles '(orderless-flex)))
-
-    (defvar-local my/corfu-saved-styles nil
-      "Corfu 有効化前の (バッファ固有の設定か . 補完スタイル)。")
 
     (defun my/setup-corfu-for-orderless ()
       "Corfu の有効時だけ補完スタイルを切り替える。"
