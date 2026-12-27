@@ -15,7 +15,12 @@
 ;;; Code:
 
 ;; 遅延ロード先とプラットフォーム固有定義をコンパイラへ伝える。
-(declare-function my/copilot--extend-jsonrpc-timeout "35-copilot")
+(declare-function my/copilot--request "35-copilot")
+(declare-function my/copilot--initialize "35-copilot")
+(declare-function my/copilot--startup-failed "35-copilot")
+(declare-function jsonrpc--process "jsonrpc")
+(defvar copilot--connection)
+(defvar copilot--opened-buffers)
 (defvar copilot-max-char)
 (defvar copilot-mode-map)
 (defvar jsonrpc-default-request-timeout)
@@ -159,38 +164,94 @@ copilot 本体をロードせずに判定するため、`copilot-server-executab
         (let ((my/copilot--automatic-toggle t))
           (copilot-mode -1))))
     (defun my/copilot-maybe-enable ()
-      "導入済みで本文を切り詰めずに送れるときだけ `copilot-mode' を有効にする.
+      "ファイルの本文を切り詰めずに送れるときだけ `copilot-mode' を有効にする.
 未導入のまま有効化すると `copilot--start-server' が user-error を送出し、
 prog-mode のバッファを開くたびにエラーになる。導入は M-x copilot-install-server。
 上限以上では自動起動を避け、自動開始後の増加でも停止する。
 手動の C-c j m はそのまま利用できる。"
       ;; 上流は point-max と上限を比較するため、サイズが上限と等しい場合も
       ;; 切り詰め警告になる。buffer-size は narrowing の外も含めて判定する。
-      (when (my/copilot-server-available-p)
+      ;; 起動時の *scratch* も prog-mode 派生。ファイルを開くまで起動しない。
+      (when (and buffer-file-name (my/copilot-server-available-p))
         ;; :custom の遅延設定はパッケージのロード時に反映される。
         ;; 未導入なら従来どおりロードせず、導入済みの場合だけ上限を参照する。
         (require 'copilot)
         (when (or (< copilot-max-char 0)
                   (< (buffer-size) copilot-max-char))
-          (let ((my/copilot--automatic-toggle t))
-            (copilot-mode 1))
+          (condition-case err
+              (let ((my/copilot--automatic-toggle t)
+                    (inhibit-message t))
+                (copilot-mode 1))
+            ;; 初回送信前に終了すると非同期のエラー処理には届かない。
+            (error
+             (when (and copilot--connection (not (jsonrpc-running-p copilot--connection)))
+               (setq copilot--connection nil))
+             (copilot-mode -1)
+             (message "Copilot を起動できませんでした (%s)" (error-message-string err))))
           (when (bound-and-true-p copilot-mode)
             (setq my/copilot-auto-enabled t)
             ;; track-changes の変更通知を完了してから unregister する。
             (add-hook 'after-change-functions #'my/copilot-stop-if-large 90 t)))))
     :config
-    ;; WSL2 環境では Language Server の起動が遅いためタイムアウトを延長
-    ;; copilot--request はマクロのため advice 不可 → jsonrpc-request を advice し
-    ;; copilot 接続時のみ timeout を上書きする（eglot 等への影響を回避）
-    (defun my/copilot--extend-jsonrpc-timeout (orig-fn connection &rest args)
-      "Copilot 接続時のみ jsonrpc リクエストタイムアウトを 30 秒に延長する."
-      (if (and (boundp 'copilot--connection)
-               (eq connection copilot--connection))
-          (let ((jsonrpc-default-request-timeout 30))
-            (apply orig-fn connection args))
-        (apply orig-fn connection args)))
-    (unless (advice-member-p #'my/copilot--extend-jsonrpc-timeout 'jsonrpc-request)
-      (advice-add 'jsonrpc-request :around #'my/copilot--extend-jsonrpc-timeout))
+    ;; copilot.el は initialize の応答を使わず、その直後に initialized と
+    ;; 設定を通知する。自動起動時だけ待機を外し、応答まで送信順を保つ。
+    (defvar my/copilot--starting nil "初期化の応答を待っている接続。")
+    (defun my/copilot--startup-failed (connection reason)
+      "初期化に失敗した CONNECTION の追跡を解除し、理由 REASON を表示する。"
+      (setq copilot--connection nil)
+      (dolist (buf copilot--opened-buffers)
+        (when (buffer-live-p buf)
+          (with-current-buffer buf (copilot-mode -1))))
+      (setq copilot--opened-buffers nil)
+      (when (jsonrpc-running-p connection)
+        (delete-process (jsonrpc--process connection)))
+      (message "Copilot の初期化に失敗しました (%s)。C-c j m で再試行できます" reason))
+    (defun my/copilot--initialize (connection params)
+      "PARAMS で CONNECTION を非同期に初期化し、応答後に保留分を順に送る。"
+      (let* ((pending nil)
+             (queue
+              (lambda (send conn &rest args)
+                ;; サーバーからの問い合わせへの応答は初期化中でも通す。
+                (if (and (eq conn connection)
+                         (not (plist-member args :result))
+                         (not (plist-member args :error)))
+                    (push args pending)
+                  (apply send conn args))))
+             (finish
+              (lambda (&optional failure)
+                (advice-remove 'jsonrpc-connection-send queue)
+                (when (eq connection my/copilot--starting)
+                  (setq my/copilot--starting nil)
+                  (when (eq connection copilot--connection)
+                    (if failure
+                        (my/copilot--startup-failed connection failure)
+                      (dolist (args (nreverse pending))
+                        (apply #'jsonrpc-connection-send connection args))))))))
+        (jsonrpc-async-request
+         connection 'initialize params
+         :success-fn (lambda (_) (funcall finish))
+         :error-fn (lambda (_) (funcall finish "接続エラー"))
+         :timeout-fn (lambda () (funcall finish "時間切れ")))
+        (setq my/copilot--starting connection)
+        (advice-add 'jsonrpc-connection-send :around queue)))
+    (defun my/copilot--request (original connection method params &rest args)
+      "Copilot の自動起動だけ非同期にし、WSL2 向けに応答を 30 秒まで待つ。"
+      (cond
+       ((not (eq connection copilot--connection))
+        (apply original connection method params args))
+       ;; 同期要求の待機中は jsonrpc が initialize の応答処理を保留する。
+       ((eq connection my/copilot--starting)
+        (if (eq method 'shutdown)
+            (progn
+              (setq my/copilot--starting nil)
+              (delete-process (jsonrpc--process connection)))
+          (user-error "Copilot は初期化中です。少し待って再実行してください")))
+       (t
+        (let ((jsonrpc-default-request-timeout 30))
+          (if (and my/copilot--automatic-toggle (eq method 'initialize))
+              (my/copilot--initialize connection params)
+            (apply original connection method params args))))))
+    (advice-add 'jsonrpc-request :around #'my/copilot--request)
 
     ;; warning-suppress を上書きせず追加（00-core.el の既存設定を保護）
     (add-to-list 'warning-suppress-log-types '(copilot copilot-no-mode-indent))

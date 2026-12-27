@@ -63,8 +63,99 @@
           (cl-letf (((symbol-function 'my/copilot-server-available-p) (lambda () nil))
                     ((symbol-function 'require)
                      (lambda (&rest _) (ert-fail "未導入時にパッケージをロードした"))))
-            (my/copilot-maybe-enable)))
+            (with-temp-buffer
+              (setq buffer-file-name "demo.c")
+              (my/copilot-maybe-enable))))
       (if was-bound (setq copilot-max-char old) (makunbound 'copilot-max-char)))))
+
+(ert-deftest my-test-completion-stress-copilot-scratch ()
+  "起動時の *scratch* ではサーバーの探索にも入らない。"
+  :tags '(:completion-stress)
+  (skip-unless (my/copilot-available-p))
+  (with-temp-buffer
+    (cl-letf (((symbol-function 'my/copilot-server-available-p)
+               (lambda () (ert-fail "ファイルなしで Copilot を探索した"))))
+      (lisp-interaction-mode))))
+
+(ert-deftest my-test-completion-stress-copilot-startup-send-error ()
+  "初回送信前にサーバーが終了してもファイルを開き、変更追跡を残さない。"
+  :tags '(:completion-stress)
+  (skip-unless (my/copilot-available-p))
+  (require 'copilot)
+  (with-temp-buffer
+    (setq buffer-file-name (expand-file-name "test.c" temporary-file-directory))
+    (let ((copilot--connection nil)
+          (copilot--opened-buffers nil))
+      (cl-letf (((symbol-function 'my/copilot-server-available-p) (lambda () t))
+                ((symbol-function 'copilot--workspace-root) #'ignore)
+                ((symbol-function 'copilot--start-server)
+                 (lambda () (error "起動失敗"))))
+        (my/copilot-maybe-enable)
+        (should-not copilot-mode)
+        (should-not copilot--track-changes-id)
+        (should-not copilot--opened-buffers)))))
+
+(ert-deftest my-test-completion-stress-copilot-startup ()
+  "初期化応答を待たずに編集でき、応答後に元の順序で通知する。"
+  :tags '(:completion-stress)
+  (skip-unless (my/copilot-available-p))
+  (require 'copilot)
+  (dolist (result '(success error shutdown))
+    (with-temp-buffer
+      (setq buffer-file-name (expand-file-name "test.c" temporary-file-directory))
+      (let* ((proc (make-pipe-process :name "test-copilot" :noquery t))
+             (conn (make-instance 'jsonrpc-process-connection
+                                  :name "test-copilot" :process proc))
+             (copilot--connection nil)
+             (copilot--opened-buffers nil)
+             (copilot--workspace-folders nil)
+             (kill-emacs-hook nil)
+             id sent)
+        (unwind-protect
+            (cl-letf (((symbol-function 'my/copilot-server-available-p) (lambda () t))
+                      ((symbol-function 'copilot-server-executable) (lambda () invocation-directory))
+                      ((symbol-function 'copilot--make-connection) (lambda () conn))
+                      ((symbol-function 'copilot--workspace-root) #'ignore)
+                      ((symbol-function 'jsonrpc-connection-send)
+                       (lambda (_connection &rest args)
+                         (if (eq (plist-get args :method) 'initialize)
+                             (setq id (plist-get args :id))
+                           (push (plist-get args :method) sent)))))
+              (with-timeout (1 (ert-fail "初期化応答を同期的に待った"))
+                (my/copilot-maybe-enable))
+              (should id)
+              (should copilot-mode)
+              (insert "int value;")
+              ;; track-changes の 0 秒タイマーを処理する。
+              (sleep-for 0.01)
+              (should-not sent)
+              (jsonrpc-notify 'other 'unrelated nil)
+              ;; jsonrpc--reply には :method も含まれる。応答を保留すると
+              ;; サーバー側が初期化を完了できなくなる。
+              (jsonrpc--reply conn 2 'query :result nil)
+              (should (equal sent '(query unrelated)))
+              (setq sent nil)
+              ;; 初期化中に同期要求を待つと、初期化の応答処理も止まる。
+              (should-error (jsonrpc-request conn 'checkStatus nil :timeout 0.05)
+                            :type 'user-error)
+              (pcase result
+                ('success
+                 (jsonrpc-connection-receive conn (list :id id :result nil))
+                 (should (equal (reverse sent)
+                                '(initialized workspace/didChangeConfiguration
+                                  textDocument/didOpen textDocument/didChange))))
+                ('error
+                 (jsonrpc-connection-receive conn (list :id id :error '(:code -1)))
+                 (should-not copilot--connection)
+                 (should-not copilot--opened-buffers)
+                 (should-not copilot-mode)
+                 (should-not sent))
+                ('shutdown
+                 (with-timeout (1 (ert-fail "終了時に初期化を待った"))
+                   (copilot--shutdown-server))
+                 (should-not (process-live-p proc))
+                 (should-not copilot--connection))))
+          (delete-process proc))))))
 
 (ert-deftest my-test-completion-stress-copilot-automatic-size-limit ()
   "上限境界と narrowing 下でも、切り詰めを伴う Copilot 自動起動を避ける。"
