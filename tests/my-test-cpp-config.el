@@ -2948,6 +2948,27 @@ NON-ESSENTIAL と BREADCRUMB は advice の適用条件を指定する。"
           (should-error (my-symbol-overlay-rename-in-function) :type 'user-error))
         (should (equal (buffer-string) source))))))
 
+(ert-deftest my-test-cpp-config-rename-cc-declaration-block ()
+  "属性や基底クラスに丸括弧があっても構造体全体を関数と誤認しない。"
+  :tags '(:cpp-config)
+  (require 'symbol-overlay)
+  (dolist (source '("struct alignas(16) S { int token; void f(){ int token; } };"
+                    "struct S : std::integral_constant<int, (1)> { int token; };"
+                    "struct __attribute__((packed)) S { int token; };"))
+    (with-temp-buffer
+      (insert source)
+      (c++-mode)
+      (goto-char (point-min))
+      (search-forward "token")
+      (should-not (my/symbol-overlay-function-bounds))))
+  ;; 戻り値の型に struct を含む関数は置換できる。
+  (with-temp-buffer
+    (insert "struct S make_s(int token) { return S{token}; }\n")
+    (c++-mode)
+    (goto-char (point-min))
+    (search-forward "token")
+    (should (my/symbol-overlay-function-bounds))))
+
 (ert-deftest my-test-cpp-config-rename-one-function ()
   "同一行の隣の関数やクラス内の別メソッドを置換しない。"
   :tags '(:cpp-config)

@@ -249,6 +249,21 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
         (widen)
         (should (equal (buffer-string) (concat "barfoo " new " foobar foo")))))))
 
+(ert-deftest my-test-audit-rename-partially-hidden-symbol ()
+  :tags '(:audit)
+  (with-temp-buffer
+    (insert "foo foo foo")
+    (goto-char 1)
+    (put-text-property 6 7 'invisible t)
+    (cl-letf (((symbol-function 'window-start) (lambda (&rest _) 1))
+              ((symbol-function 'window-end) (lambda (&rest _) (point-max)))
+              ((symbol-function 'read-string) (lambda (&rest _) "longer")))
+      (my-symbol-overlay-rename-visible))
+    (should (equal (buffer-string) "longer foo longer"))
+    ;; 関数内置換には表示の制限を適用しない。
+    (my/symbol-overlay-replace-region "foo" "bar" (point-min) (point-max))
+    (should (equal (buffer-string) "longer bar longer"))))
+
 (ert-deftest my-test-audit-rename-preserves-narrowed-scope ()
   :tags '(:audit)
   (with-temp-buffer
