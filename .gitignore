@@ -1,12 +1,19 @@
 # Emacs の生成物と外部ライブラリ
 
-#*#
+\#*#
+.#*
+*~
 *.dat
 *.elc
 elpa/
 # 設定を読まない起動や旧版が作る保存先も、移行するまで追跡しない
 eln-cache/
 /tree-sitter/
+/.org-id-locations
+/org-persist/
+/eww-bookmarks
+/ielm-history.eld
+/pandoc-mode/
 var/*
 loads/elisp/*
 loads/site-elisp/*

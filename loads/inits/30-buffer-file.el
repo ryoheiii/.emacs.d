@@ -47,7 +47,7 @@
   :custom
   (recentf-max-saved-items 2000)                                 ; 保存するファイルの数
   (recentf-max-menu-items 15)                                    ; メニューに表示するアイテム数
-  (recentf-exclude '("recentf-"))                 ; 除外するファイルパターン
+  (recentf-exclude (list (lambda (file) (equal (expand-file-name file) recentf-save-file))))
   (recentf-auto-cleanup 'never)                                  ; 履歴の自動削除を無効化
   (recentf-save-file (my-set-history "recentf-" user-full-name)) ; recentf の保存パス
   (recentf-show-messages nil)                                    ; 自動保存の "Wrote ..." を出さない

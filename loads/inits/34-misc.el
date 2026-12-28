@@ -82,11 +82,19 @@ FORMAT-FUNCTION と FULL-KEY による標準の翻訳・装飾・非表示を維
   :straight (:host github :repo "emacsmirror/undo-fu-session"
              :local-repo "emacs-undo-fu-session")
   :defer t
+  :functions (undo-fu-session-make-file-name)
+  :preface
+  (defun my/undo-session-file-name (file extension)
+    "既存の履歴名を保ち、URL エンコードで長くなりすぎた名前だけ短縮する。"
+    (let ((name (undo-fu-session-make-file-name file extension)))
+      (if (> (string-bytes (file-name-nondirectory name)) 255)
+          (file-name-concat (file-name-directory name) (concat (my/file-name-hash file) extension))
+        name)))
   :custom
   (undo-fu-session-directory (my-set-history "undo-fu-session/"))
-  ;; undo 永続化はデータ保全に関わるため、アイドル遅延ではなく起動完了直後に有効化。
-  ;; 保存先はパッケージ自身が所有者のみ読める権限 (0700) で作成する
-  :hook (emacs-startup . undo-fu-session-global-mode))
+  (undo-fu-session-make-file-name-function #'my/undo-session-file-name)
+  ;; 起動引数のファイルを開く前に履歴の復元処理を登録する。
+  :hook (after-init . undo-fu-session-global-mode))
 
 ;;; Vundo - アンドゥの操作をツリー表示で管理
 (use-package vundo

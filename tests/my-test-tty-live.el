@@ -864,11 +864,16 @@ completing-read、Vertico、Consult、xref 履歴は実際の実装を使う。"
           (corfu-quit)
           (kill-buffer doc-buffer))))))
 
-(ert-deftest my-test-tty-live-persistent-undo ()
-  :tags '(:tty-live)
+;; 起動引数と同じく emacs-startup-hook より前に読み込む。
+(defvar undo-fu-session-ignore-temp-files)
+(when (equal (getenv "MY_TTY_TEST_PHASE") "read")
+  (let ((undo-fu-session-ignore-temp-files nil))
+    (find-file-noselect (my-set-emacs "tty-persistent.txt"))))
+
+(defun my-test-tty-live--check-undo (file)
   ;; fixture の HOME 自体が /tmp にあるため、この検査中だけ一時パス除外を外す。
   (let* ((undo-fu-session-ignore-temp-files nil)
-         (buffer (find-file-noselect (my-set-emacs "tty-persistent.txt"))))
+         (buffer (find-file-noselect file)))
     (unwind-protect
         (with-current-buffer buffer
           (should (bound-and-true-p undo-fu-session-mode))
@@ -886,6 +891,22 @@ completing-read、Vertico、Consult、xref 履歴は実際の実装を使う。"
             (should (equal (buffer-string) "before\n"))))
       (with-current-buffer buffer (set-buffer-modified-p nil))
       (kill-buffer buffer))))
+
+(ert-deftest my-test-tty-live-org-cache ()
+  :tags '(:tty-live)
+  (require 'org-persist)
+  (should (equal org-persist-directory (my-set-cache "org-persist/"))))
+
+(ert-deftest my-test-tty-live-persistent-undo ()
+  :tags '(:tty-live)
+  (my-test-tty-live--check-undo (my-set-emacs "tty-persistent.txt")))
+
+(ert-deftest my-test-tty-live-long-undo ()
+  :tags '(:tty-live)
+  (let ((file (my-set-emacs (make-string 40 ?日) ".txt")))
+    (when (equal (getenv "MY_TTY_TEST_PHASE") "write")
+      (with-temp-file file (insert "before\n")))
+    (my-test-tty-live--check-undo file)))
 
 (ert-deftest my-test-tty-live-input-method-transition ()
   :tags '(:tty-live)

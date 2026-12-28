@@ -66,6 +66,26 @@
   :tags '(:unit)
   (should (file-directory-p my-backup-dir)))
 
+(ert-deftest my-test-unit-draft-recovery ()
+  "ファイルのない下書きも recover-session が組み立てる名前で見つかる。"
+  :tags '(:unit)
+  (dolist (name (list "draft" (make-string 80 ?日)))
+    (with-temp-buffer
+      (rename-buffer name t)
+      (setq default-directory my-temp-dir)
+      (let* ((auto (make-auto-save-file-name))
+             (buffer-file-name (my-set-backup (substring (file-name-nondirectory auto) 1 -1))))
+        (should (file-in-directory-p auto my-backup-dir))
+        (should (equal (make-auto-save-file-name) auto))))))
+
+(ert-deftest my-test-unit-backup-encrypted-file ()
+  "短縮後も暗号化ファイルのバックアップを Emacs が判別できる。"
+  :tags '(:unit)
+  (let ((file (my-set-temp "!sample.gpg")))
+    (should (eq (find-file-name-handler (car (find-backup-file-name file))
+                                        'insert-file-contents)
+                'epa-file-handler))))
+
 (ert-deftest my-test-unit-backup-distinct-paths ()
   "区切りの前後に ! があっても自動保存と世代バックアップを共有しない。"
   :tags '(:unit)
@@ -271,6 +291,9 @@
                            ("var/hist/transient/history.el" . "transient history")
                            ("projects" . "old projects")
                            ("projects.eld" . "projects")
+                           ("ielm-history.eld" . "ielm")
+                           ("eww-bookmarks" . "eww")
+                           ("org-persist/index.dat" . "org")
                            ("url/cookies" . "cookies")
                            ("url/cache/page" . "cached page")
                            ("copilot-chat/chat.md" . "conversation")
@@ -291,6 +314,9 @@
                            ("var/state/transient/history.el" . "transient history")
                            ("var/state/projects" . "old projects")
                            ("var/state/projects.eld" . "projects")
+                           ("var/state/ielm-history.eld" . "ielm")
+                           ("var/state/eww-bookmarks" . "eww")
+                           ("var/cache/org-persist/index.dat" . "org")
                            ("var/state/url/cookies" . "cookies")
                            ("var/cache/url/page" . "cached page")
                            ("var/state/copilot-chat/chat.md" . "conversation")
@@ -350,6 +376,11 @@
           (make-symbolic-link "../external" (expand-file-name "var/hist" root))
           (should-error (my/runtime-migrate-layout root))
           (should (file-symlink-p (expand-file-name "var/hist" root)))
+          (delete-file (expand-file-name "var/hist" root))
+          (make-directory (expand-file-name "var/hist/sub" root) t)
+          (make-symbolic-link "../../../external/history" (expand-file-name "var/hist/sub/link" root))
+          (should-error (my/runtime-migrate-layout root))
+          (should (file-symlink-p (expand-file-name "var/hist/sub/link" root)))
           (should (equal (my-test-unit--read root "external/history") "keep")))
       (delete-directory root t))))
 
@@ -393,6 +424,9 @@
 (ert-deftest my-test-unit-runtime-default-destinations ()
   "初回ロード前から、標準機能の保存先と一時領域を var 配下へ指定する。"
   :tags '(:unit)
+  (unless IS-WINDOWS
+    (dolist (dir (list my-temp-dir my-backup-dir my-history-dir my-cache-dir))
+      (should (zerop (logand (file-modes dir) #o077)))))
   (dolist (entry '((project-list-file . "var/state/projects.eld")
                    (url-configuration-directory . "var/state/url/")
                    (url-cache-directory . "var/cache/url/")

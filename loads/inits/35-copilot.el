@@ -283,9 +283,15 @@ prog-mode のバッファを開くたびにエラーになる。導入は M-x co
 ;;;; Copilot Chat - GitHub Copilot Chat によるコード分析・対話
   ;; モデル一覧の保存処理は親ディレクトリを作らないため、先に準備する。
   ;; GitHub の共通認証ファイルは他のクライアントも使うので既定の場所を維持する。
-  (make-directory (my-set-cache "copilot-chat/") t)
-  (set-file-modes (my-set-cache "copilot-chat/") #o700)
+  (with-file-modes #o700
+    (make-directory (my-set-cache "copilot-chat/") t))
   (use-package copilot-chat
+    ;; リンク先を含む既存の権限は変更せず、共有領域にはトークンを保存しない。
+    :if (or IS-WINDOWS
+            (zerop (logand (file-modes (my-set-cache "copilot-chat/")) #o077))
+            (progn
+              (display-warning 'copilot-chat "var/cache/copilot-chat/ の権限を確認してください（推奨 0700）。Chat を無効にしました。")
+              nil))
     :no-require t
     :straight (:host github :repo "chep/copilot-chat.el" :files ("*.el"))
     :commands (copilot-chat-display copilot-chat-transient

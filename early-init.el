@@ -74,10 +74,11 @@
 ;;;; 旧配置の移行と保存先の準備
 ;; init.el より前なので、load-path に依存せず補助ライブラリを読む。
 (load (my-set-loads "site-elisp/my-runtime.el") nil t)
-(my/runtime-migrate-layout my-emacs-dir)
-(dolist (directory (list my-history-dir my-backup-dir my-cache-dir
-                        my-package-dir my-temp-dir))
-  (make-directory directory t))
+;; 新規ディレクトリだけ所有者専用にし、既存の権限やリンク先は変更しない。
+(with-file-modes #o700
+  (my/runtime-migrate-layout my-emacs-dir)
+  (dolist (directory (list my-history-dir my-cache-dir my-package-dir my-temp-dir))
+    (make-directory directory t)))
 ;; Emacs 内で作る一時ファイル。外部ツールの TMPDIR は変更しない。
 (setq temporary-file-directory (file-name-as-directory my-temp-dir))
 
@@ -92,7 +93,7 @@
                          (shell-quote-argument jka-compr-temp-name-template))))
     (setq jka-compr-use-shell nil)))
 
-;;;; プロジェクト履歴と URL の保存先
+;;;; 履歴とキャッシュの保存先
 ;; 31.1 より前の projects が残っていれば、その履歴を引き続き使う。
 (setq project-list-file
       (if (and (file-exists-p (my-set-history "projects"))
@@ -100,23 +101,46 @@
           (my-set-history "projects")
         (my-set-history "projects.eld")))
 (setq url-configuration-directory (my-set-history "url/")
-      url-cache-directory (my-set-cache "url/"))
+      url-cache-directory (my-set-cache "url/")
+      eww-bookmarks-directory my-history-dir
+      ielm-history-file-name (my-set-history "ielm-history.eld"))
+;; 既存の ID 一覧には、一覧ファイルを基準とした相対パスがあり得る。
+(setq org-id-locations-file
+      (let ((old (my-set-emacs ".org-id-locations")))
+        (if (file-exists-p old) old (my-set-history ".org-id-locations"))))
+;; -Q で Org が用意した終了時削除対象の一時ディレクトリは上書きしない。
+(defvar org-persist-directory (my-set-cache "org-persist/"))
 
 ;;;; システムのゴミ箱ディレクトリ
 (setq trash-directory (my-set-history "trash/"))
 
 ;;;; カスタムファイル設定
+;; 既定では有効にし、個人設定で上書きできるようにする。
+(dolist (command '(narrow-to-region upcase-region downcase-region))
+  (put command 'disabled nil))
 (setq custom-file (my-set-custom "custom.el"))
 (load custom-file 'noerror)
 
+(defun my/save-personal-settings (original &rest args)
+  "コマンドの有効・無効も個人設定に保存し、新規ファイルは所有者専用にする。"
+  (let ((user-init-file (or custom-file user-init-file)))
+    (with-file-modes #o700 (apply original args))))
+(advice-add 'en/disable-command :around #'my/save-personal-settings)
+(advice-add 'custom-save-all :around #'my/save-personal-settings)
+
 ;;;; バックアップ設定
-;; auto-save-file-name-transforms は保存先ディレクトリを作成しないため、
-;; fresh 環境や --clean 後でも auto-save が失敗しないよう事前に作成する
-(make-directory my-backup-dir t)
+;; 個人設定で変更した保存先も、自動保存の初回から利用できるようにする。
+(with-file-modes #o700 (make-directory my-backup-dir t))
 (add-to-list 'backup-directory-alist (cons "." my-backup-dir))
 ;; 元のパスは改行を含めて置換し、保存先のバックスラッシュは文字通りに扱う。
 (setq auto-save-file-name-transforms
-      `((,(rx bos (* anything) eos) ,(replace-quote my-backup-dir) t)))
+      ;; recover-session が下書きの #名前#乱数# から作る仮のパスは再変換しない。
+      `((,(rx bos (literal my-backup-dir) (* (not "/")) "#" (+ alnum) eos) "\\&" nil)
+        (,(rx bos (* anything) eos) ,(replace-quote my-backup-dir) t)))
+
+(defun my/file-name-hash (file)
+  "バックアップや Undo 履歴の短縮名を FILE の絶対パスから作る。"
+  (secure-hash 'sha256 (encode-coding-string (expand-file-name file) 'utf-8-unix)))
 
 ;; Emacs は / を !、! を !! に変換するため、a!/b と a/!b が同じ名前になる。
 ;; 衝突する場合と長すぎる場合だけ元のパスから短い名前を作り、通常の復旧名を保つ。
@@ -124,22 +148,30 @@
   (when (and file name (equal (file-name-directory name) my-backup-dir)
              (or (> (string-bytes (file-name-nondirectory name)) limit)
                  (string-match-p "!/\\|/!" file)))
-    (secure-hash 'sha256 (encode-coding-string (expand-file-name file) 'utf-8-unix))))
+    (my/file-name-hash file)))
 
-(defun my/auto-save-name (name)
-  (if-let* ((short (my/backup-short-name buffer-file-name name 255)))
-      (my-set-backup "#" short "#")
-    name))
-(advice-add 'make-auto-save-file-name :filter-return #'my/auto-save-name)
+(defun my/auto-save-name (original)
+  ;; 未訪問バッファでは Emacs が変換規則を使わず、作業先に一時ファイルを作る。
+  (if buffer-file-name
+      (let ((name (funcall original)))
+        (if-let* ((short (my/backup-short-name buffer-file-name name 255)))
+            (my-set-backup "#" short "#")
+          name))
+    (let ((default-directory my-backup-dir))
+      (condition-case nil
+          (funcall original)
+        ;; 日本語などの符号化後に名前が長すぎるときは短いバッファ名で再試行する。
+        (file-error (with-temp-buffer (funcall original)))))))
+(advice-add 'make-auto-save-file-name :around #'my/auto-save-name)
 
 ;; 世代付き・世代なしに共通の名前を決める段階で、末尾の .~番号~ 用に 15 バイト残す。
 (defun my/backup-base-name (original file)
   (let ((name (funcall original file)))
     (if-let* ((short (my/backup-short-name file name 240)))
-        ;; コピーした圧縮データを再び開くとき、jka-compr が拡張子で形式を判定する。
+        ;; 圧縮・暗号化データを再び開くときの形式判定に拡張子を残す。
         (my-set-backup short
-                       (when (eq (find-file-name-handler name 'insert-file-contents)
-                                 'jka-compr-handler)
+                       (when (memq (find-file-name-handler name 'insert-file-contents)
+                                   '(jka-compr-handler epa-file-handler))
                          (file-name-extension name t)))
       name)))
 (advice-add 'make-backup-file-name-1 :around #'my/backup-base-name)

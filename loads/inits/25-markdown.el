@@ -67,6 +67,10 @@
 (use-package pandoc-mode
   :straight t
   :commands (pandoc-mode)
+  :custom
+  (pandoc-data-dir (if (file-directory-p (my-set-emacs "pandoc-mode/"))
+                       (my-set-emacs "pandoc-mode/")
+                     (my-set-history "pandoc-mode/")))
   :hook (markdown-mode . pandoc-mode))
 
 (provide '25-markdown)

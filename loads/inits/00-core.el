@@ -110,12 +110,7 @@ idle 自動保存では光らせない。"
 (setq completion-ignore-case t
       read-file-name-completion-ignore-case t)
 
-;;; 編集コマンドと関数名表示
-;; narrowing を有効化
-(put 'narrow-to-region 'disabled nil)
-;; `upcase-region` / `downcase-region` を有効化
-(put 'upcase-region 'disabled nil)   ; C-x C-u -> upcase
-(put 'downcase-region 'disabled nil) ; C-x C-l -> downcase
+;;; 関数名表示
 ;; 現在の関数名をモードラインに表示する。
 (which-function-mode 1)
 ;; C/C++ のジャンプ先で clangd の応答を待たず、Imenu 索引は入力が止まってから作る。
