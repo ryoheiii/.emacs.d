@@ -43,18 +43,24 @@
 ;;; recentf - 最近使用したファイルの履歴管理
 (use-package recentf
   :straight nil
-  :hook (after-init . recentf-mode)
+  :preface
+  (defvar my/recentf-idle-timer nil)
+  (defun my/recentf-schedule-save ()
+    "履歴の記録中だけ、入力が止まって 30 秒後に保存する。"
+    (when (timerp my/recentf-idle-timer)
+      (cancel-timer my/recentf-idle-timer))
+    (setq my/recentf-idle-timer
+          (when (bound-and-true-p recentf-mode)
+            (run-with-idle-timer 30 t #'recentf-save-list))))
+  :hook ((after-init . recentf-mode)
+         (recentf-mode . my/recentf-schedule-save))
   :custom
   (recentf-max-saved-items 2000)                                 ; 保存するファイルの数
   (recentf-max-menu-items 15)                                    ; メニューに表示するアイテム数
   (recentf-exclude (list (lambda (file) (equal (expand-file-name file) recentf-save-file))))
   (recentf-auto-cleanup 'never)                                  ; 履歴の自動削除を無効化
   (recentf-save-file (my-set-history "recentf-" user-full-name)) ; recentf の保存パス
-  (recentf-show-messages nil)                                    ; 自動保存の "Wrote ..." を出さない
-  :config
-  ;; 入力が止まって 30 秒たったときに recentf リストを保存する。
-  ;; recentf-autosave-interval は定周期タイマーのため使わない。
-  (run-with-idle-timer 30 t #'recentf-save-list))
+  (recentf-show-messages nil))                                   ; 自動保存の "Wrote ..." を出さない
 
 ;;; recentf-ext - recentf の拡張機能
 (use-package recentf-ext
