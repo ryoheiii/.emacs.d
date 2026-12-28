@@ -207,6 +207,31 @@ class AuditShellTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 1)
                     self.assertIn('requires a value', result.stderr)
 
+    def test_emacs_install_and_uninstall_reject_linked_source(self):
+        """ソースのリンク先で make を実行せず、既存のツールも削除しない。"""
+        source = self.home / '.local/downloads/emacs'
+        source.parent.mkdir(parents=True)
+        target = self.root / 'other-project'
+        source.symlink_to(target)
+        tool = self.home / '.local/bin/ctags'
+        tool.parent.mkdir()
+        tool.write_text('keep')
+        invoked = self.home / 'invoked'
+        for command in ('wget', 'make'):
+            self.stub(command, ': > "$HOME/invoked"\nexit 97\n')
+        for existing in (False, True):
+            if existing:
+                target.mkdir()
+            for action in (('--install', '31.1'), ('--uninstall',)):
+                with self.subTest(existing=existing, action=action):
+                    invoked.unlink(missing_ok=True)
+                    result = self.setup_cmd(*action)
+                    self.assertFalse(invoked.exists())
+                    self.assertTrue(source.is_symlink())
+                    self.assertEqual(tool.read_text(), 'keep')
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('symlink', result.stderr)
+
     def test_clean_cache_preserves_state_and_installed_tools(self):
         for part in ('state', 'backup', 'packages', 'cache', 'tmp'):
             marker = self.repo / 'var' / part / 'sentinel'

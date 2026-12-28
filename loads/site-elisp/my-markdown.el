@@ -83,7 +83,8 @@
 (defun my/markdown-run-mdh (mdh source output log-buffer)
   "MDH で SOURCE を変換し、成功時だけ OUTPUT を更新する。ログは LOG-BUFFER に残す。"
   ;; シンボリックリンクを置き換えず、実際の出力先と同じ場所で変換する。
-  (let ((target (file-truename output)))
+  (let* ((target (file-truename output))
+         (mtime (file-attribute-modification-time (file-attributes target))))
     (when (or (file-equal-p source target)
               (not (file-writable-p target))
               (and (file-exists-p target) (not (file-regular-p target))))
@@ -96,6 +97,12 @@
                          (> (file-attribute-size (file-attributes temp)) 0))
               (display-buffer log-buffer)
               (user-error "mdh の変換に失敗しました（%s）。*mdh* を確認してください" status))
+            ;; 外部コマンドの待機中に、別の Emacs やフックが編集を始める場合がある。
+            (let ((html (find-buffer-visiting target)))
+              (when (or (and html (buffer-modified-p html))
+                        (stringp (file-locked-p target))
+                        (not (equal mtime (file-attribute-modification-time (file-attributes target)))))
+                (user-error "出力先の HTML が編集中または更新済みです: %s" output)))
             (set-file-modes temp (logand #o777 (or (file-modes target)
                                                    (logand #o666 (default-file-modes)))))
             (rename-file temp target t))
@@ -177,7 +184,7 @@ mdh の実行失敗は *mdh* バッファに表示する。"
           (let ((inhibit-read-only t)) (erase-buffer)))
         ;; シェルを介さず、空白や日本語を含むパスをそのまま引数で渡す。
         (my/markdown-run-mdh mdh source output log-buffer)
-        (when output-buffer
+        (when (buffer-live-p output-buffer)
           (with-current-buffer output-buffer (revert-buffer t t)))
         (message "mdh: %s" output)
         output))))

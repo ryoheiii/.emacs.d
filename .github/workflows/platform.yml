@@ -6,9 +6,13 @@ on:
     paths:
       - '.github/workflows/platform.yml'
       - 'early-init.el'
+      - 'emacs-setup.sh'
       - 'init.el'
       - 'loads/**'
+      - 'tests/my-check-lockfile.py'
+      - 'tests/my-test-audit-shell.py'
       - 'tests/my-test-platform.el'
+      - 'tests/my-test-startup.el'
 
 permissions:
   contents: read

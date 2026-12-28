@@ -7,6 +7,10 @@
 ;; 遅延ロード先とプラットフォーム固有定義をコンパイラへ伝える。
 (declare-function migemo-get-pattern "migemo")
 (declare-function consult--async-p "consult" (fun))
+(declare-function consult--grep "consult" (prompt make-builder dir initial))
+(declare-function consult--grep-make-builder "consult" (paths))
+(declare-function consult--ripgrep-make-builder "consult" (paths))
+(defvar my/flyspell-auto-enabled)
 (defvar yas-indent-line)
 
 (defvar-local my/corfu-saved-styles nil
@@ -76,14 +80,19 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
   (defun my/consult-ripgrep-or-grep (&optional dir initial)
     "検索先で rg が使えれば consult-ripgrep、なければ consult-grep を使う。"
     (interactive "P")
-    ;; DIR がディレクトリ名のときだけ、実行環境の判定にもその場所を使う。
-    ;; prefix 引数やファイル一覧は Consult へそのまま渡す。
-    (if (let ((default-directory (if (stringp dir)
-                                     (file-name-as-directory (expand-file-name dir))
-                                   default-directory)))
-          (executable-find "rg" t))
-        (consult-ripgrep dir initial)
-      (consult-grep dir initial))))
+    (if (and dir (not (stringp dir)))
+        ;; C-u では Consult が検索先を確定してから、そのホストで rg を探す。
+        (consult--grep "Grep"
+                       (lambda (paths)
+                         (if (executable-find "rg" t)
+                             (consult--ripgrep-make-builder paths)
+                           (consult--grep-make-builder paths)))
+                       dir initial)
+      (if (let ((default-directory (if dir (file-name-as-directory (expand-file-name dir))
+                                     default-directory)))
+            (executable-find "rg" t))
+          (consult-ripgrep dir initial)
+        (consult-grep dir initial)))))
 
 ;;; consult-yasnippet - スニペットを補完一覧から選んで挿入
 (use-package consult-yasnippet
@@ -96,6 +105,8 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
            ;; 行頭まで書き換えるモードの字下げは確定後だけ使う。
            (yas-indent-line 'fixed)
            (indent-line-function #'ignore)
+           ;; 一時挿入で文字数上限を超えても、確定するまで自動停止しない。
+           (my/flyspell-auto-enabled nil)
            ;; フォーカス喪失時も、プレビュー中のバッファだけ自動保存から除く。
            (predicate auto-save-visited-predicate)
            (auto-save-visited-predicate

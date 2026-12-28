@@ -54,7 +54,7 @@ def arguments():
 
 def prepare(args):
     case = args.output_root
-    case.mkdir(parents=True)
+    case.mkdir(mode=0o700, parents=True)
     init = case / "init"
     init.mkdir()
     subprocess.run(["git", "checkout-index", "--all", f"--prefix={init}/"],

@@ -22,6 +22,7 @@
 (declare-function jsonrpc--process "jsonrpc")
 (declare-function copilot-server-executable "copilot")
 (defvar copilot-server-executable)
+(defvar copilot-install-dir)
 (defvar copilot--connection)
 (defvar copilot--opened-buffers)
 (defvar copilot-max-char)
@@ -83,13 +84,16 @@ nil にする。`my/copilot-toggle' から切り替えると custom.el へ保存
              (if next "有効 (auto)" "無効"))))
 
 (defun my/copilot-server-available-p ()
-  "copilot language server の実体が見つかるなら non-nil.
-copilot 本体をロードせずに判定するため、`copilot-server-executable' と
-同じ探索経路 (導入先直下と bin/、および PATH 上) を自前でたどる."
-  (let ((exec-path (append (list my/copilot-install-dir
-                                 (expand-file-name "bin" my/copilot-install-dir))
-                           exec-path)))
-    (and (executable-find "copilot-language-server") t)))
+  "Copilot 本体を読み込まずに、指定されたサーバーの実行ファイルを探す。"
+  ;; 遅延ロード前でも Customize に保存した値を使う。設定済みの値は維持する。
+  (custom-initialize-default 'copilot-server-executable "copilot-language-server")
+  (custom-initialize-default 'copilot-install-dir 'my/copilot-install-dir)
+  ;; npm の実行ファイルは Windows では導入先直下、ほかでは bin/ にある。
+  ;; 有無だけを調べるので、WSL で遅い PATH 探索より先に導入先を確認する。
+  (let* ((dir (if (eq system-type 'windows-nt) copilot-install-dir
+                (file-name-concat copilot-install-dir "bin")))
+         (exec-path (cons dir exec-path)))
+    (and (executable-find copilot-server-executable) t)))
 
 (when (my/copilot-available-p)
 
@@ -120,7 +124,7 @@ copilot 本体をロードせずに判定するため、`copilot-server-executab
     :straight (:host github :repo "copilot-emacs/copilot.el"
                      :files ("*.el" (:exclude "copilot-chat.el")))
     :hook ((prog-mode . my/copilot-maybe-enable)
-           (copilot-mode . my/copilot-manual-toggle))
+           (copilot-mode . my/copilot-mode-setup))
     :bind (;; copilot-mode OFF 時もトグルできるようグローバルに配置
            ("C-c j m" . copilot-mode)                             ; モード ON/OFF
            :map copilot-mode-map
@@ -153,8 +157,14 @@ copilot 本体をロードせずに判定するため、`copilot-server-executab
     (copilot-install-dir my/copilot-install-dir)                   ; language server の保存先
     :preface
     (defvar my/copilot--automatic-toggle nil)
-    (defun my/copilot-manual-toggle ()
-      "手動切替後は、自動開始用のサイズ制限を適用しない。"
+    (defun my/copilot-before-mode-change ()
+      "文書登録と変更追跡が残らないよう、メジャーモード切替前に停止する。"
+      (copilot-mode -1))
+    (defun my/copilot-mode-setup ()
+      "モード切替時の終了処理を管理し、手動切替後は自動サイズ制限を外す。"
+      (if (bound-and-true-p copilot-mode)
+          (add-hook 'change-major-mode-hook #'my/copilot-before-mode-change nil t)
+        (remove-hook 'change-major-mode-hook #'my/copilot-before-mode-change t))
       (unless my/copilot--automatic-toggle
         (setq my/copilot-auto-enabled nil)
         (remove-hook 'after-change-functions #'my/copilot-stop-if-large t)))

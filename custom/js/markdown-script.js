@@ -8,16 +8,20 @@ document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll("pre > code").forEach((codeBlock) => {
     // コピーボタンを作成
     const button = document.createElement("button");
+    button.type = "button";
     button.className = "copy-button";
     button.innerText = "Copy";
 
-    button.addEventListener("click", () => {
-      // ボタンのラベルを含めず、code 要素のテキストだけをコピーする。
-      navigator.clipboard.writeText(codeBlock.innerText).then(() => {
-        // コピーできたときだけ成功表示へ変え、1.5 秒後に戻す。
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(codeBlock.innerText);
         button.innerText = "Copied!";
-        setTimeout(() => { button.innerText = "Copy"; }, 1500);
-      });
+      } catch {
+        // 権限がない場合も、本文だけを選択して手動でコピーできるようにする。
+        window.getSelection().selectAllChildren(codeBlock);
+        button.innerText = "Copy manually";
+      }
+      setTimeout(() => { button.innerText = "Copy"; }, 1500);
     });
 
     // 親の pre 要素を、CSS で指定したボタン位置の基準にする。

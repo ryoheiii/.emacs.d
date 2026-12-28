@@ -58,15 +58,14 @@
   (defun my/neotree-project-toggle ()
     "プロジェクトルートまたは現在のファイル位置で NeoTree の表示を切り替える。"
     (interactive)
-    (let ((project-dir (when-let* ((proj (project-current)))
-                         (project-root proj)))
-          (file-name (buffer-file-name)))
-      (if (neo-global--window-exists-p)
-          (neotree-hide)
-        (progn
-          (neotree-show)
-          (when project-dir (neotree-dir project-dir))
-          (when file-name   (neotree-find file-name)))))))
+    (if (neo-global--window-exists-p)
+        (neotree-hide)
+      (let ((project-dir (when-let* ((proj (project-current)))
+                           (project-root proj)))
+            (file-name (buffer-file-name)))
+        (neotree-show)
+        (when project-dir (neotree-dir project-dir))
+        (when file-name   (neotree-find file-name))))))
 
 ;;;; Imenu List - バッファ内のシンボルリスト表示
 (use-package imenu-list
