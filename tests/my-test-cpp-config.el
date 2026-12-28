@@ -374,17 +374,20 @@ C と C++ は独立に判定するため、ここでは cpp 側だけを検査�
 `treesit-install-language-grammar' は失敗しても display-warning を出すだけで
 正常終了する。再ビルド時は古い文法が残るため可用性判定も真のままになる。"
   :tags '(:cpp-config)
-  (let ((warning-minimum-level :emergency))
-    (cl-letf (((symbol-function 'treesit-language-available-p) (lambda (_lang &optional _d) t)))
-      ;; 警告が出た実行は失敗として扱う
-      (cl-letf (((symbol-function 'treesit-install-language-grammar)
+  (cl-letf (((symbol-function 'treesit-language-available-p) (lambda (_lang &optional _d) t)))
+    ;; 故障注入で発生する警告は表示せず、種類・本文・件数を検査する。
+    (let (warnings)
+      (cl-letf (((symbol-function 'display-warning)
+                 (lambda (&rest warning) (push warning warnings)))
+                ((symbol-function 'treesit-install-language-grammar)
                  (lambda (_lang &optional _out-dir)
                    (display-warning 'treesit "test failure"))))
         (should-not (my/treesit-install-one-grammar 'c)))
-      ;; 警告が出なければ成功
-      (cl-letf (((symbol-function 'treesit-install-language-grammar)
-                 (lambda (_lang &optional _out-dir) nil)))
-        (should (my/treesit-install-one-grammar 'c))))))
+      (should (equal warnings '((treesit "test failure")))))
+    ;; 警告が出なければ成功
+    (cl-letf (((symbol-function 'treesit-install-language-grammar)
+               (lambda (_lang &optional _out-dir) nil)))
+      (should (my/treesit-install-one-grammar 'c)))))
 
 (ert-deftest my-test-cpp-config-c-ts-indent-google-equivalent ()
   "ts モードのインデントが google-c-style 相当（offset 4）になること."
@@ -2326,7 +2329,9 @@ jsonrpc-process-connection を実際に作り、要求層をスタブせずに�
   :tags '(:cpp-config)
   (require 'jsonrpc)
   (skip-unless (executable-find "python3"))
-  (let* ((process (make-process :name "my-test-lsp-stub" :command '("sleep" "30")
+  ;; 要求には応答せず、テスト終了時に標準入力の EOF で正常終了する。
+  (let* ((process (make-process :name "my-test-lsp-stub"
+                                :command '("python3" "-c" "import sys; sys.stdin.buffer.read()")
                                 :connection-type 'pipe :noquery t))
          (connection (make-instance 'jsonrpc-process-connection
                                     :name "my-test-lsp-stub" :process process)))
@@ -2351,13 +2356,18 @@ jsonrpc-process-connection を実際に作り、要求層をスタブせずに�
                   (start (monotonic-time)))
               (dolist (command (list #'my/lsp-find-callers
                                      (lambda () (my/lsp-find-workspace-symbol "callee"))))
-                (let ((err (should-error (funcall command) :type 'user-error)))
-                  (should (string-match-p "タイムアウト" (cadr err)))))
+                ;; 要求のタイムアウトが無効になってもテスト自体は打ち切る。
+                (with-timeout (5 (ert-fail "LSP 要求が戻りません"))
+                  (let ((err (should-error (funcall command) :type 'user-error)))
+                    (should (string-match-p "タイムアウト" (cadr err))))))
               ;; 既定の 10 秒ではなく明示した短いタイムアウトで戻ること (2 要求分)
               (should (< (- (monotonic-time) start) 5)))))
-      (ignore-errors (jsonrpc-shutdown connection))
       (when (process-live-p process)
-        (delete-process process)))))
+        (process-send-eof process))
+      (jsonrpc-shutdown connection t)
+      (kill-buffer (jsonrpc-events-buffer connection)))
+    (should (eq (process-status process) 'exit))
+    (should (zerop (process-exit-status process)))))
 
 (ert-deftest my-test-cpp-config-lsp-prepare-empty ()
   "prepare が空 (nil / 空ベクタ) なら対象が無い旨のエラーにし、次の要求を送らない."
