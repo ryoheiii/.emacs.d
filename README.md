@@ -215,6 +215,7 @@ cc-mode に戻す方法は [C/C++ 開発環境](docs/cpp.md#文法の導入と-c
 ## メンテナンス
 
 - Emacs の更新は `./emacs-setup.sh --uninstall` の後に `--install <版>`（ソースツリーが残っていると `--install` が拒否する）。
+  `--uninstall` が導入済みのソースを確認できない場合は削除を中止する。表示されたディレクトリの内容を確認して退避する。
 - パッケージの更新と lockfile、アーカイブからの復元は [パッケージ管理](docs/packages.md)。
 - 設定を変更した後の検証は [テスト](docs/testing.md)。変更するときの規約は [AGENTS.md](AGENTS.md)。
 
