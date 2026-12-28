@@ -643,6 +643,12 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
         (my/consult-yasnippet-preview
          (lambda () (insert "a") (delete-char -1)))
         (should flyspell-mode)
+        (when (eq mode 'markdown-mode)
+          (let ((markdown-before-export-hook (list (lambda () (insert "a")))))
+            (cl-letf (((symbol-function 'my/markdown-standalone) #'ignore))
+              (my/markdown-render-html (current-buffer))))
+          (should (= (buffer-size) 3000))
+          (should flyspell-mode))
         (insert "a")
         (should-not flyspell-mode)))))
 
@@ -1125,6 +1131,42 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
             (with-temp-buffer
               (insert-file-contents output)
               (should (equal (buffer-string) "前回の出力")))))
+      (delete-directory directory t))))
+
+(ert-deftest my-test-audit-markdown-replaced-output ()
+  "変換中に同じ更新時刻・サイズの別ファイルへ差し替えられた HTML を残す。"
+  :tags '(:audit)
+  (require 'markdown-mode)
+  (let* ((directory (make-temp-file "my-test-html-replaced-" t))
+         (output (expand-file-name "document.html" directory))
+         (other (expand-file-name "other.html" directory))
+         (replace-output
+          (lambda ()
+            (with-temp-file other (insert "他者の編集"))
+            (set-file-times other (file-attribute-modification-time (file-attributes output)))
+            (rename-file other output t))))
+    (unwind-protect
+        (with-temp-buffer
+          (markdown-mode)
+          (setq buffer-file-name (expand-file-name "document.md" directory))
+          (insert "# 本文\n")
+          (save-buffer)
+          (dolist (pandoc '(nil t))
+            (with-temp-file output (insert "前回の出力"))
+            (if pandoc
+                (let ((markdown-command "cat") (markdown-after-export-hook (list replace-output)))
+                  (should-error (my-markdown-export t) :type 'user-error))
+              (cl-letf (((symbol-function 'process-file)
+                         (lambda (&rest args)
+                           (funcall replace-output)
+                           (with-temp-file (car (last args)) (insert "変換結果"))
+                           0)))
+                (should-error (my/markdown-run-mdh "mdh" buffer-file-name output nil)
+                              :type 'user-error)))
+            (with-temp-buffer
+              (insert-file-contents output)
+              (should (equal (buffer-string) "他者の編集")))))
+      (when-let* ((html (find-buffer-visiting output))) (kill-buffer html))
       (delete-directory directory t))))
 
 (ert-deftest my-test-audit-markdown-mdh-requires-file ()

@@ -7,6 +7,7 @@
 (declare-function markdown-standalone "markdown-mode")
 (declare-function markdown-export-file-name "markdown-mode")
 (declare-function my/flyspell-text-setup "32-navigation")
+(defvar my/flyspell-auto-enabled)
 
 ;;; HTML 出力に使うファイル
 ;; Markdown 用のカスタム CSS ファイルのパス
@@ -80,11 +81,16 @@
       (setq markdown-command (mapconcat #'shell-quote-argument markdown-command " ")))
     (apply original args)))
 
+(defun my/markdown-output-stamp (file)
+  "更新時刻を維持した差し替えも検出できるよう、FILE の状態を返す。"
+  (file-attribute-collect (file-attributes (file-truename file))
+                          'modification-time 'status-change-time 'size 'device-number 'inode-number))
+
 (defun my/markdown-run-mdh (mdh source output log-buffer)
   "MDH で SOURCE を変換し、成功時だけ OUTPUT を更新する。ログは LOG-BUFFER に残す。"
   ;; シンボリックリンクを置き換えず、実際の出力先と同じ場所で変換する。
   (let* ((target (file-truename output))
-         (mtime (file-attribute-modification-time (file-attributes target))))
+         (before (my/markdown-output-stamp target)))
     (when (or (file-equal-p source target)
               (not (file-writable-p target))
               (and (file-exists-p target) (not (file-regular-p target))))
@@ -101,7 +107,7 @@
             (let ((html (find-buffer-visiting target)))
               (when (or (and html (buffer-modified-p html))
                         (stringp (file-locked-p target))
-                        (not (equal mtime (file-attribute-modification-time (file-attributes target)))))
+                        (not (equal before (my/markdown-output-stamp output))))
                 (user-error "出力先の HTML が編集中または更新済みです: %s" output)))
             (set-file-modes temp (logand #o777 (or (file-modes target)
                                                    (logand #o666 (default-file-modes)))))
@@ -130,6 +136,8 @@
   (save-excursion
     (save-restriction
       (let ((changes (prepare-change-group))
+            ;; 変換用の一時編集で文字数が増えても、原稿の自動チェックは続ける。
+            (my/flyspell-auto-enabled nil)
             (buffer-auto-save-file-name nil))
         (unwind-protect
             (progn
@@ -142,6 +150,7 @@
   "原稿の表示範囲を保ち、変換に成功したときだけ OUTPUT を更新する。"
   (let* ((source (current-buffer))
          (html (find-file-noselect output))
+         (before (my/markdown-output-stamp output))
          ;; 変換中にフォーカスを失っても、原稿の一時編集や部分出力を保存しない。
          (auto-save-visited-predicate (my/auto-save-visited-except source html)))
     (with-current-buffer html
@@ -151,6 +160,8 @@
           (with-current-buffer source
             (my/markdown-render-html html))
           (run-hooks 'markdown-after-export-hook)
+          (unless (equal before (my/markdown-output-stamp output))
+            (user-error "変換中に出力先の HTML が更新されました: %s" output))
           ;; <pre> などの行末空白は変換結果の一部。
           (let ((my/preserve-trailing-whitespace t))
             (save-buffer)))))
