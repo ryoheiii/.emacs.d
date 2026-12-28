@@ -57,6 +57,17 @@ class AuditShellTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, config.read_text())
 
+    def test_prepare_straight_seeds_only_new_cache(self):
+        """空の検証先も配布版を使い、作成済みの lockfile は上書きしない。"""
+        target = self.root / 'straight'
+        lock = Path('versions/default.el')
+        cmd = ('make', 'prepare-straight', f'STRAIGHT_DIR={target}')
+        self.assertEqual(self.run_cmd(*cmd, cwd=ROOT).returncode, 0)
+        self.assertEqual((target / lock).read_bytes(), (ROOT / 'loads/straight' / lock).read_bytes())
+        (target / lock).write_text('keep')
+        self.assertEqual(self.run_cmd(*cmd, cwd=ROOT).returncode, 0)
+        self.assertEqual((target / lock).read_text(), 'keep')
+
     def test_lsp_reproducer_applies_changes_inside_another_repo(self):
         config = self.unstaged_config()
         outer = self.root / 'output repo'
@@ -144,6 +155,8 @@ class AuditShellTests(unittest.TestCase):
 
     def package_tree(self):
         s = self.repo / 'loads/straight'
+        (s / 'repos/straight.el').mkdir(parents=True)
+        (s / 'repos/straight.el/bootstrap.el').write_text(";;; -*- lexical-binding: t; -*-\n(provide 'straight)\n")
         (s / 'repos/example').mkdir(parents=True)
         (s / 'repos/example/data').write_text('old package')
         (s / 'versions').mkdir()
@@ -236,10 +249,12 @@ class AuditShellTests(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.repo.iterdir()), ['loads', 'package.tar.gz'])
 
     def test_package_layout_checked_before_replacement(self):
-        """リンクだけのアーカイブや種類の違う必須項目で正常なデータを上書きしない。"""
+        """必須項目が不完全なら正常なアーカイブや復元先を上書きしない。"""
         original = self.package_tree()
         for member, kind in (('repos', 'link'), ('versions/default.el', 'link'),
                              ('repos', 'file'), ('versions/default.el', 'dir'),
+                             ('repos', 'dir'), ('versions/default.el', 'empty'),
+                             ('repos/straight.el', 'link'), ('repos/straight.el/bootstrap.el', 'empty'),
                              ('versions', 'link'), ('.', 'link')):
             with self.subTest(member=member, kind=kind), tempfile.TemporaryDirectory() as home:
                 self.env['HOME'] = home
@@ -253,11 +268,13 @@ class AuditShellTests(unittest.TestCase):
                     path.symlink_to(original / member)
                 elif kind == 'file':
                     path.write_text('invalid')
+                elif kind == 'empty':
+                    path.touch()
                 else:
                     path.mkdir()
 
-                # tar へ直接渡す項目は、作成時にも実体が必要。
-                if member in ('repos', 'versions/default.el'):
+                # 作成元では tar に渡すパスの親ディレクトリだけリンクでもよい。
+                if member not in ('.', 'versions'):
                     archive.write_bytes(b'previous archive')
                     packed = self.setup_cmd('--packing-package')
                     self.assertNotEqual(packed.returncode, 0)
@@ -337,9 +354,6 @@ class AuditShellTests(unittest.TestCase):
         """実 Emacs で起動判定を評価し、依存のビルドは fixture 内へ隔離する。"""
         self.early_init_fixture()
         tree = self.package_tree()
-        bootstrap = tree / 'repos/straight.el/bootstrap.el'
-        bootstrap.parent.mkdir()
-        bootstrap.write_text(";;; -*- lexical-binding: t; -*-\n(provide 'straight)\n")
         # init-loader の捕捉後の状態を再現する。診断本文は外へ出してはいけない。
         self.env['AUDIT_INIT_ERROR_LOG'] = error_log or ''
         init = '' if error_log is None else (

@@ -38,6 +38,7 @@ make test-startup   # 起動確認だけ
 - worktree にはパッケージの実体（`loads/straight/repos/` と `build/`）が無いため、
   `make test STRAIGHT_DIR=$HOME/.emacs.d/loads/straight` のように `STRAIGHT_DIR` で実体を指す。
   `STRAIGHT_DIR` は末尾が `straight` のディレクトリでなければならない。
+  新規の検証先では初回にリポジトリの lockfile をコピーする。既存の lockfile は上書きしない。
 - 別ビルドの Emacs で検証するときは `EMACS=<emacs のパス>` を渡す。
 - `test-setup`、`test-guards`、`test-audit-shell` は隔離した HOME で動き、`sudo`・`apt`・通信をスタブに置き換えるため実環境を変更しない。
 

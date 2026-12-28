@@ -991,32 +991,35 @@ list_emacs_versions() {
 # 書かれたファイルが残り、次回以降の [ -f "$tar_file" ] がそれを完全な
 # アーカイブとみなして展開に失敗し続けるため。
 #
-# wget と mv はいずれも if で明示的に分岐させる。A && B 形式にすると
-# A の失敗が errexit の免除対象になり、失敗が素通りしてしまう。
-download_emacs_tarball() {
-    local tar_file="$1"
-    local part="$tar_file.part"
+# HTTP 成功でもエラーページや別の版を受け取ることがある。
+valid_emacs_tarball() {
+    tar -tzf "$1" "$2/autogen.sh" >/dev/null 2>&1
+}
 
-    if [ -f "$tar_file" ]; then
+download_emacs_tarball() {
+    local tar_file="$1" source
+    local part="$tar_file.part" root="${tar_file%.tar.gz}"
+
+    if [ -f "$tar_file" ] && valid_emacs_tarball "$tar_file" "$root"; then
         return 0
     fi
 
-    rm -f "$part"
-    if ! wget --timeout=30 --tries=2 -O "$part" "$EMACS_SETUP_MIRROR_URL/$tar_file"; then
-        echo "Warning: ミラーからの取得に失敗しました。upstream へフォールバックします。" >&2
+    for source in "$EMACS_SETUP_MIRROR_URL" "$EMACS_SETUP_UPSTREAM_URL"; do
         rm -f "$part"
-        if ! wget --timeout=30 --tries=2 -O "$part" "$EMACS_SETUP_UPSTREAM_URL/$tar_file"; then
+        if wget --timeout=30 --tries=2 -O "$part" "$source/$tar_file" &&
+            valid_emacs_tarball "$part" "$root"; then
+            if mv_replace_file "$part" "$tar_file"; then
+                return 0
+            fi
             rm -f "$part"
-            echo "Error: ダウンロードに失敗しました（ミラー・upstream 共に失敗）。" >&2
+            echo "Error: ダウンロード結果の確定に失敗しました。" >&2
             exit 1
         fi
-    fi
-
-    if ! mv "$part" "$tar_file"; then
-        rm -f "$part"
-        echo "Error: ダウンロード結果の確定に失敗しました。" >&2
-        exit 1
-    fi
+        echo "Warning: $tar_file の取得または検証に失敗しました。" >&2
+    done
+    rm -f "$part"
+    echo "Error: ダウンロードに失敗しました（ミラー・upstream 共に失敗）。" >&2
+    exit 1
 }
 
 ##### Emacs インストール #####
@@ -1029,9 +1032,9 @@ install_emacs() {
     local GUI="${2:-gtk3}"  # GUIオプション、デフォルトは gtk3
     [ -z "$VERSION" ] && { echo "Error: No Emacs version specified." >&2; usage; }
     # ダウンロードや展開より前に検証する。後段で弾くと、ソースツリーが残った状態で
-    # 失敗し、次回の正しい install まで「already installed」で拒否されてしまう。
+    # 失敗し、次回の正しい install まで拒否されてしまう。
     validate_gui_toolkit "$GUI"
-    [ -d "$EMACS_SRC_DIR" ] && { echo "Emacs is already installed. Run 'uninstall' first." >&2; exit 1; }
+    [ -d "$EMACS_SRC_DIR" ] && { echo "ソースツリーが残っています。先に $0 --uninstall を実行してください。" >&2; exit 1; }
 
     # 空の並列数で make -j を実行すると、同時ジョブ数が無制限になる。
     local jobs
@@ -1048,6 +1051,12 @@ install_emacs() {
     TAR_FILE="emacs-$VERSION.tar.gz"
     download_emacs_tarball "$TAR_FILE"
 
+    # 展開やビルドの失敗後に --uninstall が既存のツールを消さないようにする。
+    mkdir "$EMACS_SRC_DIR"
+    if ! touch "$EMACS_SRC_DIR/.build-only"; then
+        rmdir "$EMACS_SRC_DIR"
+        exit 1
+    fi
     tar xf "$TAR_FILE" --transform="s/^emacs-$VERSION/emacs/"
 
     # ビルドとインストール
@@ -1057,7 +1066,6 @@ install_emacs() {
     local -a CONFIG_OPTS=(
         "--prefix=$EMACS_INSTALL_PREFIX"
         "--with-native-compilation"
-        "--with-json"
         "--with-tree-sitter"
         "--with-modules"
         "--without-pop"
@@ -1073,9 +1081,6 @@ install_emacs() {
             CONFIG_OPTS+=("--with-pgtk")
             ;;
         no)
-            # 【未検証】この経路の実ビルドは確認していない。回帰テストは
-            # --setup の apt パッケージ選択をスタブで検査するだけで、
-            # --install は実ビルドを伴うため CI でも make test-setup でも走らない。
             CONFIG_OPTS+=("--without-x")
             ;;
         *)
@@ -1084,6 +1089,7 @@ install_emacs() {
     esac
     ./configure "${CONFIG_OPTS[@]}"
     make -j"$jobs"
+    rm "$EMACS_SRC_DIR/.build-only"
     make install
 
     verify_installed_emacs "$VERSION"
@@ -1160,6 +1166,11 @@ uninstall_fallback_cleanup() {
 uninstall_emacs() {
     echo "Uninstalling Emacs..."
     [ ! -d "$EMACS_SRC_DIR" ] && { echo "No Emacs installation found."; exit 0; }
+    if [ -f "$EMACS_SRC_DIR/.build-only" ]; then
+        rm -rf "${EMACS_SRC_DIR:?}"
+        echo "未導入のソースツリーを削除しました。"
+        return 0
+    fi
 
     # make uninstall の失敗で処理を止めない。止めるとソースツリーが残り、
     # install_emacs の [ -d "$EMACS_SRC_DIR" ] に阻まれて install も uninstall も
@@ -1273,15 +1284,21 @@ run_package_build() {
 # tar は指定された symlink の参照先を収録しない。作成・展開のどちらでも
 # 必須項目の実体を確かめる。各パッケージの内部リンクはそのまま扱う。
 validate_package_targets() {
-    local base="$1"
+    local base="$1" file
     if [ -L "$base/$PACKAGE_REPOS" ] || [ ! -d "$base/$PACKAGE_REPOS" ]; then
         echo "Error: $PACKAGE_REPOS には実体のあるディレクトリが必要です。" >&2
         return 1
     fi
-    if [ -L "$base/$PACKAGE_LOCKFILE" ] || [ ! -f "$base/$PACKAGE_LOCKFILE" ]; then
-        echo "Error: $PACKAGE_LOCKFILE には通常ファイルが必要です。" >&2
+    if [ -L "$base/$PACKAGE_REPOS/straight.el" ]; then
+        echo "Error: straight.el のリンク先は収録できません。" >&2
         return 1
     fi
+    for file in "$PACKAGE_LOCKFILE" "$PACKAGE_REPOS/straight.el/bootstrap.el"; do
+        if [ -L "$base/$file" ] || [ ! -f "$base/$file" ] || [ ! -s "$base/$file" ]; then
+            echo "Error: $file には空でない通常ファイルが必要です。" >&2
+            return 1
+        fi
+    done
 }
 
 ##### パッケージディレクトリの圧縮 #####

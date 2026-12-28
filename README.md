@@ -35,6 +35,8 @@ emacs -nw                              # 初回は straight がパッケージ�
 ```
 
 - PATH の追記は `--setup` より前に済ませる。`--setup` は clangd を導入した後に PATH 上の `clangd` の版を検査し、見つからないと失敗する。
+- `--install` は壊れたソースのキャッシュを再取得する。展開やビルドの途中で止まった場合は、
+  `--uninstall` で未導入のソースツリーを片付けてから再試行する。
 - clangd は GitHub から取得する Linux x86_64 専用の配布物で、ほかのアーキテクチャや GitHub へ到達できない環境では `--setup` がここで止まる。
 - `--gui` は `--setup` と `--install` に付けられる。`--setup --gui no` は GUI 依存を省く。`--install` では GUI バックエンドを
   `gtk3`（既定）/ `lucid` / `pgtk`（Wayland）/ `no`（端末専用）から選ぶ。`--setup` を `--gui no` にしたなら `--install` も `--gui no` にする。
@@ -69,7 +71,8 @@ emacs -nw                              # 初回は straight がパッケージ�
 
 ### GitHub へ到達できない環境
 
-初回起動時のパッケージ取得は GitHub を必要とする。到達できない環境では、到達できる環境で作ったアーカイブから復元する。
+初回起動時のパッケージ取得には GitHub と GitLab への接続が必要。標準の端末子フレームがない場合は Codeberg も使う。
+到達できない環境では、到達できる環境で作ったアーカイブから復元する。
 アーカイブに入るのは作成元で実際に読み込まれたパッケージだけなので、復元先と同じ条件（端末か GUI か、`DISPLAY` と `xclip` の有無、
 Node.js の有無）で一度起動してから作る。足りないパッケージがあると、復元時のリビルドが取得を試みて失敗する。
 clangd、tree-sitter 文法、Node.js、Copilot language server はアーカイブに含まれず、無ければ該当する機能が無効になるだけで設定は動く。

@@ -69,9 +69,7 @@ jobs:
             loads/straight/repos
             loads/straight/build
             loads/straight/build-cache.el
-          key: straight-v6-${{ matrix.emacs-version }}-${{ hashFiles('loads/straight/versions/default.el') }}
-          restore-keys: |
-            straight-v6-${{ matrix.emacs-version }}-
+          key: straight-v7-${{ matrix.emacs-version }}-${{ hashFiles('loads/straight/versions/default.el') }}
 
       - name: 条件付きパッケージの CI 前提を確認
         run: |
@@ -80,7 +78,7 @@ jobs:
           test -z "${DISPLAY+x}"
 
       - name: lockfile のリビジョンを適用
-        run: make straight-thaw LOCK_ALLOW_MISSING="w32-ime.el tr-emacs-ime-module xclip"
+        run: make straight-thaw LOCK_ALLOW_MISSING="w32-ime.el tr-emacs-ime-module xclip emacs-corfu-terminal popon"
 
       - name: 回帰テストを実行
         run: make test TEST_TREESIT_EXPECT=without

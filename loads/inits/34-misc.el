@@ -78,7 +78,9 @@ FORMAT-FUNCTION と FULL-KEY による標準の翻訳・装飾・非表示を維
 
 ;;; undo-fu-session - undo 情報を Emacs 終了後も保持
 (use-package undo-fu-session
-  :straight t
+  ;; Codeberg へ接続できない環境でも、同じ lockfile のコミットを取得する。
+  :straight (:host github :repo "emacsmirror/undo-fu-session"
+             :local-repo "emacs-undo-fu-session")
   :defer t
   :custom
   (undo-fu-session-directory (my-set-history "undo-fu-session/"))

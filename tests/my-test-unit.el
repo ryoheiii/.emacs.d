@@ -202,8 +202,11 @@
              (straight-use-package
               '(my-test-cache-fixture :type nil :inherit nil
                                      :local-repo "my-test-cache-fixture"
-                                     :files ("*.el") :build (autoloads)))
+                                     :files ("*.el") :build (autoloads compile)))
              (require 'my-test-cache-fixture)
+             ;; -Q の子 Emacs の標準保存先も、利用者の設定直下に戻らないこと。
+             (unless (file-equal-p my-test-compiler-directory my-cache-dir)
+               (error "バイトコンパイルの保存先がキャッシュ外です"))
              ;; 対話時のコマンド間と同様に確定し、再ビルドを同じ transaction の
              ;; 重複要求として省略させない。
              (straight--transaction-finalize)
@@ -221,7 +224,9 @@
         (progn
           (my-test-unit--write
            root (concat package-dir "my-test-cache-fixture.el")
-           ";;; fixture -*- lexical-binding: t; -*-\n(provide 'my-test-cache-fixture)\n")
+           (concat ";;; fixture -*- lexical-binding: t; -*-\n"
+                   "(defconst my-test-compiler-directory (eval-when-compile user-emacs-directory))\n"
+                   "(provide 'my-test-cache-fixture)\n"))
           (with-temp-buffer
             (let ((status
                    (call-process

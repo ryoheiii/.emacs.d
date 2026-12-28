@@ -16,6 +16,20 @@
 
 (require 'ert)
 
+(ert-deftest my-test-tty-conditional-packages ()
+  "ロードだけでなく、使わないパッケージの初回取得も避ける。"
+  :tags '(:tty)
+  (dolist (entry `(("corfu-terminal" . ,(not (featurep 'tty-child-frames)))
+                   ("tr-ime" . nil)
+                   ("mozc" . ,(not IS-WINDOWS))
+                   ("xclip" . ,(getenv "DISPLAY"))))
+    (ert-info ((car entry))
+      (should (eq (and (gethash (car entry) straight--recipe-cache) t)
+                  (and (cdr entry) t)))))
+  (unless IS-WINDOWS
+    (should (equal 1 (plist-get (gethash "mozc" straight--recipe-cache) :depth)))
+    (should (locate-library "mozc"))))
+
 ;;; 端末向け Corfu
 (ert-deftest my-test-tty-corfu-terminal-enabled ()
   :tags '(:tty)

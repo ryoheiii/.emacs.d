@@ -55,13 +55,12 @@
               ([remap c-indent-line-or-region] . indent-for-tab-command)))
 
 ;;; Corfu-terminal - 標準の tty 子フレームがない Emacs で端末補完を有効化
-(use-package corfu-terminal
-  :straight (:type git :repo "https://codeberg.org/akib/emacs-corfu-terminal.git")
-  :commands corfu-terminal-mode
-  ;; コンパイル時の先読みも避ける。Emacs 31 ではロードだけで不要警告が出る。
-  :no-require t
-  :init
-  (unless (featurep 'tty-child-frames)
+(unless (featurep 'tty-child-frames)
+  (use-package corfu-terminal
+    :straight (:type git :repo "https://codeberg.org/akib/emacs-corfu-terminal.git")
+    :commands corfu-terminal-mode
+    :no-require t
+    :init
     (corfu-terminal-mode +1)))
 
 ;;; corfu-popupinfo - 補完候補の横に説明用のポップアップを表示

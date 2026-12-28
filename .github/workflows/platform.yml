@@ -57,7 +57,8 @@ jobs:
           else
             missing=(--allow-missing w32-ime.el --allow-missing tr-emacs-ime-module --allow-missing xclip)
           fi
-          python3 tests/my-check-lockfile.py loads/straight/versions/default.el loads/straight/repos "${missing[@]}"
+          python3 tests/my-check-lockfile.py loads/straight/versions/default.el loads/straight/repos "${missing[@]}" \
+            --allow-missing emacs-corfu-terminal --allow-missing popon
       - name: macOS の実 mv でパッケージアーカイブを置換・復元
         if: runner.os == 'macOS'
         run: |

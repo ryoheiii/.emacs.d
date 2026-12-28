@@ -11,14 +11,14 @@
 (declare-function dashboard-resize-on-hook "dashboard")
 
 ;;; xclip - クリップボードとの共有
-(use-package xclip
-  :if (and (not (display-graphic-p)) (getenv "DISPLAY"))
-  :straight t
-  :commands xclip-mode
-  :init
-  ;; WSL では未導入時の PATH 探索も重いため、起動後の入力待ちで判定する。
-  (run-with-idle-timer 0.5 nil
-                       (lambda () (when (executable-find "xclip") (xclip-mode 1)))))
+(when (and (not (display-graphic-p)) (getenv "DISPLAY"))
+  (use-package xclip
+    :no-require t
+    :commands xclip-mode
+    :init
+    ;; WSL では未導入時の PATH 探索も重いため、起動後の入力待ちで判定する。
+    (run-with-idle-timer 0.5 nil
+                         (lambda () (when (executable-find "xclip") (xclip-mode 1))))))
 
 ;;; dashboard - Emacs のスタートアップ画面をカスタマイズ
 ;; dashboard-setup-startup-hook は after-init-hook へ描画関数を登録するが、after-init の

@@ -5,21 +5,26 @@
 ;;; Code:
 
 ;;; tr-ime - Windows GUI の IME 連携
-(use-package tr-ime
-  :straight t
-  :if (and IS-WINDOWS (eq window-system 'w32))
-  :config
-  (setq default-input-method "W32-IME")
-  (tr-ime-standard-install)
-  (w32-ime-initialize))
+;; :if より先に straight が取得するので、宣言ごと分岐する。
+(when (and IS-WINDOWS (eq window-system 'w32))
+  (use-package tr-ime
+    :no-require t
+    :commands tr-ime-standard-install
+    :functions w32-ime-initialize
+    :init
+    (setq default-input-method "W32-IME")
+    (tr-ime-standard-install)
+    (w32-ime-initialize)))
 
 ;;; mozc - Windows 以外の日本語入力
-(use-package mozc
-  :straight t
-  :unless IS-WINDOWS
-  :commands mozc-mode
-  :init
-  (setq default-input-method "japanese-mozc"))
+(unless IS-WINDOWS
+  (use-package mozc
+    ;; 必要な mozc.el に対して履歴が大きいため、初回は固定コミットだけを取得する。
+    :straight (:depth 1)
+    :no-require t
+    :commands mozc-mode
+    :init
+    (setq default-input-method "japanese-mozc")))
 
 (provide '21-ime)
 ;;; 21-ime.el ends here

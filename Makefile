@@ -118,6 +118,12 @@ chmod +x "$$test_root/run-tty-test.sh"
 endef
 
 prepare-straight:
+	@set -eu; lock="$(STRAIGHT_VERSIONS)/default.el"; \
+	if [ ! -e "$(STRAIGHT_REPOS)" ] && [ ! -e "$$lock" ] && [ ! -L "$$lock" ] && \
+	   [ -f loads/straight/versions/default.el ]; then \
+		mkdir -p "$(STRAIGHT_VERSIONS)"; \
+		cp loads/straight/versions/default.el "$$lock"; \
+	fi
 	@mkdir -p "$(STRAIGHT_REPOS)" "$(STRAIGHT_BUILD)" "$(STRAIGHT_VERSIONS)"
 
 # シェルスクリプトは shellcheck、Elisp は byte compile で検査する。
@@ -363,14 +369,14 @@ test:
 	+@$(MAKE) test-audit-shell
 	+@$(MAKE) test-platform
 
-# CI の部分一致キャッシュを lockfile のリビジョンへ揃える。
+# CI のキャッシュを lockfile のリビジョンへ揃える。
 # thaw 中の対話プロンプト（例: straight.el 自身のブランチ正規化確認）は
 # batch では表示できず error になるため、「c: この repo の処理をキャンセルして
 # 先へ進む」を自動応答する。スキップ内容はログの message で確認できる。
 # thaw 後に straight-check-all を続ける理由: straight-vc-git-check-out-commit は
 # チェックアウト成功時 (cl-return) に straight-register-repo-modification を通らず、
 # 変更が記録されない。early-init.el で find-at-startup を外しているため、
-# 部分キャッシュ復元時に古い .elc とチェックアウト後のソースが食い違う。
+# リビジョン変更時に古い .elc とチェックアウト後のソースが食い違う。
 # straight-check-all は find-when-checking 経路 (only-once に影響されない) で
 # 変更を検出して必要な分だけリビルドする。
 straight-thaw: | prepare-straight

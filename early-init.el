@@ -196,6 +196,18 @@
 (add-hook 'straight-use-package-pre-build-functions #'my/reset-load-path-filter-cache)
 (add-hook 'straight-use-package-post-build-functions #'my/reset-load-path-filter-cache)
 
+(defun my/straight-compile-in-cache (compile recipe)
+  "早期設定を読まない straight のバイトコンパイル用子 Emacs の保存先を隔離する。"
+  ;; 子は -Q で起動するため、親の eln-cache の変更を引き継がない。
+  (cl-letf* ((spawn (symbol-function 'call-process))
+             ((symbol-function 'call-process)
+              (lambda (program in out display &rest args)
+                (when (equal program (concat invocation-directory invocation-name))
+                  (push (concat "--init-directory=" my-cache-dir) args))
+                (apply spawn program in out display args))))
+    (funcall compile recipe)))
+(advice-add 'straight--build-compile :around #'my/straight-compile-in-cache)
+
 ;;;; 'straight.el' の設定
 ;; ベースディレクトリの指定
 ;; テストハーネスは my-straight-base-dir-override で実体の loads/ を指定する
