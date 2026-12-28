@@ -535,7 +535,9 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
         (my/flyspell-disable-in-large-buffer)
         (should-not flyspell-mode))
       (with-temp-buffer
-        (text-mode)
+        (cl-letf (((symbol-function 'flyspell-mode)
+                   (lambda (&rest _) (ert-fail "未起動の Flyspell をロードした"))))
+          (text-mode))
         (flyspell-mode 1)
         (my/flyspell-disable)
         (should-not flyspell-mode)))))

@@ -235,7 +235,8 @@
       (my/flyspell-start-auto #'flyspell-prog-mode)))
   (defun my/flyspell-disable ()
     "Markdown 以外の text 系では flyspell を無効化する。"
-    (unless (derived-mode-p 'markdown-mode)
+    (when (and (bound-and-true-p flyspell-mode)
+               (not (derived-mode-p 'markdown-mode)))
       (flyspell-mode -1)))
   (defun my/flyspell-disable-in-large-buffer ()
     "大きなバッファ (3000 文字超) で既に動作中の flyspell を停止する。"

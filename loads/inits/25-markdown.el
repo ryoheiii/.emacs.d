@@ -7,12 +7,17 @@
 
 ;; 遅延ロード先とプラットフォーム固有定義をコンパイラへ伝える。
 (declare-function my-markdown-load-css "my-markdown")
-(defvar my/markdown-default-command)
 (declare-function my/markdown-quote-pandoc-args "my-markdown")
 
 ;;; markdown-mode - 編集、表示、HTML 出力
+(defvar my/markdown-default-command (list "pandoc")
+  "初回変換時に引数を補う既定値。利用者のコマンドとは eq で区別する。")
+
 (use-package markdown-mode
   :straight t
+  :init
+  ;; 既定値の選択で複数の変換コマンドを探索する前に設定する。
+  (defvar markdown-command my/markdown-default-command)
   :mode (("\\.[mM][dD]\\'" . markdown-mode)
          ("README\\.[mM][dD]\\'" . gfm-mode))
   :hook ((markdown-mode . my/markdown-setup))
@@ -37,7 +42,6 @@
               ("C-c TAB"   . my-markdown-insert-tab))         ; C-c TAB で 4 スペースを挿入
   :config
   (require 'my-markdown)
-  (setq markdown-command my/markdown-default-command)
   (unless (advice-member-p #'my/markdown-quote-pandoc-args 'markdown)
     (advice-add 'markdown :around #'my/markdown-quote-pandoc-args))
   (setq markdown-xhtml-header-content

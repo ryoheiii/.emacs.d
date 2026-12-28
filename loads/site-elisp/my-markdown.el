@@ -44,9 +44,6 @@
       (when (looking-at "pandoc[ \t]+\\([0-9]+\\)\\.[0-9]+")
         (string-to-number (match-string 1))))))
 
-(defvar my/markdown-default-command (list "pandoc")
-  "初回変換時に引数を補う既定値。利用者のコマンドとは eq で区別する。")
-
 (defvar my-markdown-pandoc-command nil
   "Pandoc のコマンドと引数のリスト。初回参照時に遅延構築される。")
 
@@ -65,6 +62,7 @@
                     "--include-after-body" my-markdown-js-file)))))
 
 (defvar markdown-command)
+(defvar my/markdown-default-command)
 (defvar markdown-command-needs-filename)
 (defvar markdown-export-kill-buffer)
 (defvar markdown-before-export-hook)

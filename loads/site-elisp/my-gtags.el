@@ -7,6 +7,7 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'xref)
 (require 'subr-x)
 (require 'seq)
@@ -146,6 +147,11 @@
           (push (xref-make text (xref-make-file-location file lnum 0)) xrefs))))
     (nreverse xrefs)))
 
+(defun my/gtags--db-configured-p ()
+  "タグファイルまたは DB の指定があれば non-nil を返す。"
+  (or (getenv "GTAGSROOT") (getenv "GTAGSDBPATH")
+      (locate-dominating-file default-directory "GTAGS")))
+
 (defun my/gtags--read (label flag default lsp-p)
   "LABEL を表示し、FLAG の候補から検索パターンを読む。
 ファイル候補に一致した入力だけはパスの完全一致に変換する。
@@ -155,8 +161,7 @@ DEFAULT は編集可能な初期入力。LSP-P が non-nil なら Global の不�
           (condition-case err
               (if (and lsp-p
                        (or (not (executable-find "global" t))
-                           (not (or (locate-dominating-file default-directory "GTAGS")
-                                    (getenv "GTAGSROOT") (getenv "GTAGSDBPATH")))))
+                           (not (my/gtags--db-configured-p))))
                   (list default)
                 (my/gtags--candidates flag))
             ((user-error file-error)
@@ -186,10 +191,45 @@ DEFAULT は編集可能な初期入力。LSP-P が non-nil なら Global の不�
                 "$")
       input)))
 
+(defvar my/gtags--reference-name nil
+  "カーソル位置の名前を LSP で参照検索している間だけ、その名前を保持する。")
+
+(defun my/gtags--extra-references (item name)
+  "参照が定義自身の ITEM だけなら、Global でも NAME の定義を照合して他の行を補う。"
+  (let ((loc (xref-item-location item)))
+    (when (and buffer-file-name (not (file-remote-p buffer-file-name))
+               (not (file-remote-p default-directory))
+               (xref-file-location-p loc)
+               (equal (xref-location-group loc) buffer-file-name)
+               (equal (xref-location-line loc) (line-number-at-pos nil t))
+               (integerp (xref-file-location-column loc))
+               (save-restriction
+                 (widen)
+                 (equal (car (bounds-of-thing-at-point 'symbol))
+                        (+ (line-beginning-position) (xref-file-location-column loc)))))
+      ;; Global は列を返さない。同名の定義が複数ある場合は混ぜない。
+      (cl-flet ((same-line-p (other)
+                  (let ((pos (xref-item-location other)))
+                    (and (equal (xref-location-line pos) (xref-location-line loc))
+                         (equal (xref-location-group pos) buffer-file-name)))))
+        (condition-case nil
+            (when-let* (((my/gtags--db-configured-p))
+                        (defs (my/gtags--run "-d" name))
+                        ((length= defs 1))
+                        ((same-line-p (car defs))))
+              (cl-loop for ref in (my/gtags--run "-r" name)
+                       unless (same-line-p ref)
+                       collect (xref-make (concat "[GNU Global] " (xref-item-summary ref))
+                                          (xref-item-location ref))))
+          ((user-error file-error) nil))))))
+
 (defun my/gtags--show (fetcher &optional alist)
   "FETCHER の結果を、1 件でも明示選択してから表示する.
 ALIST は xref の表示設定。複数件は Consult のプレビューを使う。"
   (let ((xrefs (funcall fetcher)))
+    (when (and my/gtags--reference-name (length= xrefs 1))
+      (setq xrefs (append xrefs (my/gtags--extra-references
+                                 (car xrefs) my/gtags--reference-name))))
     (if (length= xrefs 1)
         (let* ((item (car xrefs))
                (loc (xref-item-location item))
@@ -379,8 +419,7 @@ ggtags は `ggtags-process-environment' を展開した環境で `global' を実
 環境と、GTAGS もその所在を示す環境変数も無い (DB が無い) 場合も任せる。"
   (or (bound-and-true-p ggtags-process-environment)
       (not (my/gtags--cacheable-p))
-      (not (or (locate-dominating-file default-directory "GTAGS")
-               (getenv "GTAGSROOT") (getenv "GTAGSDBPATH")))))
+      (not (my/gtags--db-configured-p))))
 
 (defun my/gtags--completion-table ()
   "C-t の定義検索 (`-d') と候補を共有する補完テーブルを返す.
@@ -438,9 +477,10 @@ PROMPT が non-nil なら GNU Global を使う。"
         (let ((xref-show-definitions-function #'my/gtags--show)
               (xref-show-xrefs-function #'my/gtags--show))
           (condition-case nil
-              (funcall (if (equal flag "-d")
-                           #'xref-find-definitions #'xref-find-references)
-                       input)
+              (if (equal flag "-d")
+                  (xref-find-definitions input)
+                (let ((my/gtags--reference-name input))
+                  (xref-find-references input)))
             (user-error (my/gtags--find-via-global flag input))))
       (my/gtags--find-via-global flag input))))
 
