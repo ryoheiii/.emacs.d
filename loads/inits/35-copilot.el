@@ -16,9 +16,12 @@
 
 ;; 遅延ロード先とプラットフォーム固有定義をコンパイラへ伝える。
 (declare-function my/copilot--request "35-copilot")
+(declare-function my/copilot--resolve-server "35-copilot")
 (declare-function my/copilot--initialize "35-copilot")
 (declare-function my/copilot--startup-failed "35-copilot")
 (declare-function jsonrpc--process "jsonrpc")
+(declare-function copilot-server-executable "copilot")
+(defvar copilot-server-executable)
 (defvar copilot--connection)
 (defvar copilot--opened-buffers)
 (defvar copilot-max-char)
@@ -193,6 +196,12 @@ prog-mode のバッファを開くたびにエラーになる。導入は M-x co
             ;; track-changes の変更通知を完了してから unregister する。
             (add-hook 'after-change-functions #'my/copilot-stop-if-large 90 t)))))
     :config
+    (defun my/copilot--resolve-server (start)
+      "存在確認と起動コマンドで PATH 探索を重複させず、START の間だけ結果を使う。"
+      (let ((copilot-server-executable (copilot-server-executable)))
+        (funcall start)))
+    (advice-add 'copilot--start-server :around #'my/copilot--resolve-server)
+
     ;; copilot.el は initialize の応答を使わず、その直後に initialized と
     ;; 設定を通知する。自動起動時だけ待機を外し、応答まで送信順を保つ。
     (defvar my/copilot--starting nil "初期化の応答を待っている接続。")
