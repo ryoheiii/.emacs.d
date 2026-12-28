@@ -320,7 +320,8 @@ make_wget_stub() {
     local dir="$1"
     harness_require_dir "$dir"
     # ダウンロードの検査だけなら configure が無いので make の前で止まる。
-    if ! mkdir -p "$dir/emacs-30.2" ||
+    if ! mkdir -p "$dir/emacs-30.2/src" ||
+        ! printf '/* fixture */\n' > "$dir/emacs-30.2/src/emacs.c" ||
         ! printf '#!/bin/bash\nexit 0\n' > "$dir/emacs-30.2/autogen.sh" ||
         ! chmod +x "$dir/emacs-30.2/autogen.sh"; then
         harness_fatal "ソースの準備に失敗しました。"
@@ -499,8 +500,9 @@ setup_uninstall_fixture() {
     local uninstall_rc="$1"
     local src="$HOME/.local/downloads/emacs"
     rm -rf "$HOME/.local"
-    mkdir -p "$src/info" "$HOME/.local/bin" "$HOME/.local/share/man/man1" \
+    mkdir -p "$src/info" "$src/src" "$HOME/.local/bin" "$HOME/.local/share/man/man1" \
              "$HOME/.local/share/info"
+    printf '/* fixture */\n' > "$src/src/emacs.c" || harness_fatal "Emacs ソースを作成できません。"
     printf 'uninstall:\n\t@exit %s\n' "$uninstall_rc" > "$src/Makefile"
     # ソースの info/ には共有索引とインストールされない補助ファイルもある。
     touch "$src"/info/{dir,drawers.txt,emacs.info.bak,emacs.info,emacs.info-1,drawers.png,example.jpg} \

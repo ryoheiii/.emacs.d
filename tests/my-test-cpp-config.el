@@ -459,6 +459,9 @@ C と C++ は独立に判定するため、ここでは cpp 側だけを検査�
                    ;; namespace 本体はインデントしない (innamespace . 0)
                    (0 . "namespace ns {\n")
                    (4 . "namespace ns {\nclass C {\n")
+                   ;; 宣言中のコメントは読み飛ばし、コメント内の namespace は数えない
+                   (4 . "namespace ns // 注記\n{\nclass C {\n")
+                   (8 . "int f() {\n    // namespace\n    {\n")
                    ;; extern \"C\" は google-c-style が指定せず cc-mode 既定の +
                    (4 . "extern \"C\" {\n")
                    ;; namespace 本体の `{' だけを除外する。`{' の直前の語で判定するため
@@ -562,6 +565,8 @@ ERROR そのものの場合に限る。関数本体の中だけが壊れてい�
                    (0 . "namespace a::b {\n")
                    (0 . "inline namespace v1 {\n")
                    (0 . "namespace ns\n{\n")
+                   (0 . "namespace /* 注記 */ ns {\n")
+                   (4 . "int f() // namespace\n{\n")
                    (4 . "namespace ns {\nclass C {\n")
                    ;; namespace 本体以外の `{' は数える（直前の語で判定する）
                    (4 . "namespace ns { class C {\n")

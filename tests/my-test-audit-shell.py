@@ -254,6 +254,38 @@ class AuditShellTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn('symlink', result.stderr)
 
+    def test_uninstall_preserves_unconfigured_source_and_existing_tools(self):
+        """同名のダウンロード先だけで Emacs の導入済みツリーと判定しない。"""
+        other = self.root / 'other.mk'
+        other.write_text('uninstall:\n\t@exit 0\n')
+        for state in ('missing', 'empty', 'linked', 'linked-marker', 'unrelated'):
+            with self.subTest(state=state):
+                home = self.home / state
+                self.env['HOME'] = str(home)
+                source = home / '.local/downloads/emacs'
+                tool = home / '.local/bin/ctags'
+                tool.parent.mkdir(parents=True)
+                (source / 'src').mkdir(parents=True)
+                (source / 'notes').write_text('keep')
+                tool.write_text('keep')
+                makefile = source / 'Makefile'
+                if state == 'unrelated':
+                    makefile.write_text('all:\n\t@exit 0\n')
+                else:
+                    (source / 'src/emacs.c').write_text('/* fixture */\n')
+                if state == 'empty':
+                    makefile.touch()
+                elif state == 'linked':
+                    makefile.symlink_to(other)
+                elif state == 'linked-marker':
+                    # ビルド済みでも未導入の印を信用できなければ、どちらの削除も行わない。
+                    makefile.write_text(other.read_text())
+                    (source / '.build-only').symlink_to(other)
+                result = self.setup_cmd('--uninstall')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual((source / 'notes').read_text(), 'keep')
+                self.assertEqual(tool.read_text(), 'keep')
+
     def test_clean_cache_preserves_state_and_installed_tools(self):
         for part in ('state', 'backup', 'packages', 'cache', 'tmp'):
             marker = self.repo / 'var' / part / 'sentinel'

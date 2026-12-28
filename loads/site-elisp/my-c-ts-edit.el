@@ -206,9 +206,9 @@ c-ts-mode 既定の `c-ts-mode--outline-predicate' は function_declarator (名�
   (save-excursion (syntax-ppss pos)))
 
 (defun my/c-ts--backward-token ()
-  "point の直前の識別子（`::' を含む）を返し、その先頭へ移動する.
+  "空白とコメントを飛ばして直前の識別子（`::' を含む）を返し、その先頭へ移動する.
 呼び出し側で `save-excursion' すること。区切り文字の直後では空文字列を返す。"
-  (skip-chars-backward " \t\n")
+  (forward-comment (- (point-max)))
   (let ((end (point)))
     (skip-chars-backward "A-Za-z0-9_:")
     (buffer-substring-no-properties (point) end)))
