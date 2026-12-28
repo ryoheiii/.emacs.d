@@ -56,7 +56,8 @@ Org のキャッシュは `var/cache/org-persist/` を使う。旧配置の `.or
 
 Emacs 内の一時ファイルは `var/tmp/` を使う。外部ツールの `TMPDIR`、OS のソケット、
 GitHub の共有認証ファイル（`~/.config/github-copilot/`）は各ツールの保存先を使う。
-下書きの自動保存は復旧用に `var/backup/` に残す。ロックファイルは無効のため、複数の Emacs で同じファイルを同時編集しない。
+下書きの自動保存は復旧用に `var/backup/` に残す。ローカルファイルのロックは `var/tmp/` に置き、
+同じ PC でこの設定を使う Emacs 同士の編集競合を検出する。TRAMP ではロックを作らない。
 
 `var/` と `loads/straight/` は手で編集しない。削除は Emacs を終了してから
 [クリーンアップ](../README.md#クリーンアップ) のコマンドで行う。
