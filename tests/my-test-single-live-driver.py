@@ -66,7 +66,9 @@ class SingleLiveLogTests(unittest.TestCase):
                       "Error in process sentinel: fixture\n",
                       "An error occurred in diff-hl--update: fixture\n",
                       "LARGE_FILE unexpected-warnings=(fixture)\n",
-                      "Warning (fixture): test\n"):
+                      "Warning (fixture): test\n",
+                      "Error (fixture): test\n",
+                      "Emergency (fixture): test\n"):
             with self.subTest(error=error):
                 self.assert_rejected(self.complete + error)
 

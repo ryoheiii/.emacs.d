@@ -39,6 +39,7 @@ def assess_log(text, exit_status, timed_out=False):
             completed.add(phase)
     warnings_errors = [line.strip() for line in text.splitlines() if re.search(
         r"unexpected-warnings=|unexpected-async-errors=|Warning[ (:]|FAILED|"
+        r"(?:Error|Emergency) \([^)]*\):|"
         r"runner-error=|imenu-incomplete=t|Error running|"
         r"[Ee]rror in (?:process sentinel|process filter|timer)|"
         r"An error occurred in diff-hl--update:", line)]

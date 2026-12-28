@@ -312,6 +312,7 @@ test-platform: | prepare-straight
 		-l "$(TESTS_DIR)/my-test-startup.el" -l "$(TESTS_DIR)/my-test-platform.el" \
 		--eval "(ert-run-tests-batch-and-exit '(tag :platform))"
 
+# Xvfb では外部 IM のデーモンを前提にしない。GTK の診断は display-warning を通らない。
 test-gui: export MY_TTY_LIVE_SETUP = $(MY_TTY_LIVE_SETUP_BODY)
 test-gui: | prepare-straight
 	@set -eu; \
@@ -320,11 +321,14 @@ test-gui: | prepare-straight
 	$(SHELL) -eu -c "$$MY_TTY_LIVE_SETUP"; \
 	status=0; \
 	HOME="$$test_root" XDG_CACHE_HOME="$$test_root/xdg-cache" \
+	GTK_IM_MODULE="$${GTK_IM_MODULE:-gtk-im-context-simple}" \
 	MY_TTY_TEST_STRAIGHT_BASE_DIR="$(STRAIGHT_BASE_DIR)" \
 	timeout 180 $(EMACS) --no-site-file --no-site-lisp --init-directory="$$test_root" \
-		-L "$(TESTS_DIR)" -l "$(TESTS_DIR)/my-test-gui.el" || status=$$?; \
+		-L "$(TESTS_DIR)" -l "$(TESTS_DIR)/my-test-gui.el" 2>"$$test_root/gui-stderr.log" || status=$$?; \
+	cat "$$test_root/gui-stderr.log" >&2; \
 	cat "$$test_root/gui-results.log"; \
-	exit "$$status"
+	if [ "$$status" -ne 0 ]; then exit "$$status"; fi; \
+	awk '/(WARNING|CRITICAL|ERROR) [*][*]|^(Warning|Error|Emergency) \(/ { exit 1 }' "$$test_root/gui-stderr.log"
 
 test-cpp-config: export TEST_TREESIT_EXPECT := $(TEST_TREESIT_EXPECT)
 test-cpp-config: | prepare-straight

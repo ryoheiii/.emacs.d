@@ -177,6 +177,8 @@ clangd は 1 ワーカー、各プロセスは仮想メモリ 6 GiB、全体は 
 - `make test-gui` はクリップボードへ固定文字列を書き込むため、日常のディスプレイと分離して実行する。
   専用の straight を `make test-startup STRAIGHT_DIR=<専用の straight>` で準備してから、
   `xvfb-run -a make test-gui STRAIGHT_DIR=<専用の straight>` を実行する（`xvfb-run` が `DISPLAY` を用意する）。
+  `GTK_IM_MODULE` が未指定の場合は GTK 標準の `gtk-im-context-simple` を使い、外部の入力メソッドを必要としない。
+  GTK などが標準エラーに出す警告も失敗とする。
 - 日本語の視認性を確認するときは、`MY_TEST_GUI_CAPTURE_DIR` にリポジトリ外の絶対パスを指定する。
   撮影時だけ `python3` と Pillow の `ImageGrab`（X11 対応）が必要になる。指定しない通常の検証には不要。
   100列×35行のフレームで which-key、M-x、キー説明、キー一覧、モード一覧、Git 入口の6枚を保存する。

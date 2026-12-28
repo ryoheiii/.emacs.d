@@ -11,6 +11,22 @@
 (require 'ert)
 (require 'cl-lib)
 
+(ert-deftest my-test-deferred-mozc-config-home ()
+  "Mozc の初回ロード時に未作成の XDG 設定先を用意する。"
+  :tags '(:deferred)
+  (when IS-LINUX
+    (let* ((process-environment (copy-sequence process-environment))
+           (root (make-temp-file "my-test-mozc-" t))
+           (config (expand-file-name "config" root)))
+      (unwind-protect
+          (progn
+            (setenv "XDG_CONFIG_HOME" config)
+            (should-not (featurep 'mozc))
+            (require 'mozc)
+            (should (file-directory-p config))
+            (should (zerop (logand #o077 (file-modes config)))))
+        (delete-directory root t)))))
+
 (ert-deftest my-test-deferred-recentf-idle-save ()
   "最近使ったファイルの保存は有効な間だけ一つ予約する。"
   :tags '(:deferred)
@@ -536,9 +552,22 @@
   (should-not (gethash 'snippets yas--scheduled-jit-loads))
   (should-not (gethash 'snippets yas--tables)))
 
+(defun my-test-deferred--yas-call (patterns function &rest args)
+  "FUNCTION を ARGS で呼び、PATTERNS に合う警告だけが順に出たことを確認する。"
+  (require 'warnings)
+  ;; 出力の抑制はこの呼び出し中の my-config に限る。記録は種別・本文・レベルを全件照合する。
+  (let ((warning-suppress-log-types (cons '(my-config) warning-suppress-log-types))
+        (my-test--recorded-warnings nil))
+    (prog1 (apply function args)
+      (should (= (length my-test--recorded-warnings) (length patterns)))
+      (cl-mapc (lambda (pattern warning)
+                 (should (eq (car warning) 'my-config))
+                 (should (eq (nth 2 warning) :warning))
+                 (should (string-match-p pattern (cadr warning))))
+               patterns (reverse my-test--recorded-warnings)))))
+
 (ert-deftest my-test-deferred-yasnippet-personal-dirs-layouts ()
   :tags '(:deferred)
-  ;; 混在時に意図的に警告を出すため、ハーネスの記録を汚さないよう let-bind する
   (let ((my-test--recorded-warnings nil)
         (root (make-temp-file "my-test-yas-" t)))
     (unwind-protect
@@ -551,11 +580,11 @@
           (should-not my-test--recorded-warnings)
           ;; レイアウト A+B 混在: 非対応構成として linked のみ + 警告 1 件
           (make-directory (expand-file-name "snippets/c-mode" root) t)
-          (should (equal (my/yas-personal-snippet-dirs root) (list linked)))
-          (should (= (length my-test--recorded-warnings) 1))
+          (should (equal (my-test-deferred--yas-call
+                          '("混在.*優先") #'my/yas-personal-snippet-dirs root)
+                         (list linked)))
           ;; レイアウト B のみ: linked を返す (警告なし)
           (delete-directory (expand-file-name "c-mode" root) t)
-          (setq my-test--recorded-warnings nil)
           (should (equal (my/yas-personal-snippet-dirs root) (list linked)))
           (should-not my-test--recorded-warnings))
       (delete-directory root t))))
@@ -565,13 +594,13 @@
   ;; 返却リストだけでなく、実際に yasnippet がロードした結果にも架空モードが
   ;; 現れないことを検証する。
   (require 'yasnippet)
-  (let ((my-test--recorded-warnings nil)
-        (root (make-temp-file "my-test-yas-" t)))
+  (let ((root (make-temp-file "my-test-yas-" t)))
     (unwind-protect
         (progn
           (make-directory (expand-file-name "c-mode" root) t)
           (make-directory (expand-file-name "snippets/c-mode" root) t)
-          (let ((yas-snippet-dirs (my/yas-personal-snippet-dirs root)))
+          (let ((yas-snippet-dirs (my-test-deferred--yas-call
+                                   '("混在.*優先") #'my/yas-personal-snippet-dirs root)))
             (yas-reload-all)
             (should-not (gethash 'snippets yas--scheduled-jit-loads))
             (should-not (gethash 'snippets yas--tables))))
@@ -584,15 +613,16 @@
   ;; 未 bound シンボル・非文字列値・不存在ディレクトリを、型エラーを起こさずに
   ;; 警告付きで除去する。file-directory-p を先に呼ぶと非文字列値で
   ;; wrong-type-argument になる。
-  (let ((my-test--recorded-warnings nil)
-        (valid (my-set-custom "")))
-    (should (equal (my/yas-resolve-snippet-dirs
-                    (list valid
-                          'my-test-definitely-unbound-symbol
-                          'my-test-deferred--non-string-value
-                          (expand-file-name "no-such-dir" valid)))
-                   (list valid)))
-    (should (= (length my-test--recorded-warnings) 3))))
+  (let* ((valid (my-set-custom ""))
+         (invalid (list 'my-test-definitely-unbound-symbol
+                        'my-test-deferred--non-string-value
+                        (expand-file-name "no-such-dir" valid))))
+    (should (equal (my-test-deferred--yas-call
+                    '("除外した.*my-test-definitely-unbound-symbol"
+                      "除外した.*my-test-deferred--non-string-value"
+                      "除外した.*no-such-dir")
+                    #'my/yas-resolve-snippet-dirs (cons valid invalid))
+                   (list valid)))))
 
 (ert-deftest my-test-deferred-yasnippet-setup-degrades-when-all-invalid ()
   :tags '(:deferred)
@@ -600,11 +630,13 @@
   ;; (call-interactively 'yas-load-directory) を呼び、起動が対話プロンプトで止まる。
   ;; その経路へ入らず、警告を出して縮退することを検証する。
   (require 'yasnippet)
-  (let ((my-test--recorded-warnings nil)
-        (yas-snippet-dirs (list 'my-test-definitely-unbound-symbol "/no/such/dir")))
-    (should-not (my/yas-setup))          ; yas-global-mode を有効化しない
-    (should-not yas-snippet-dirs)        ; let-bind のため実環境へ影響しない
-    (should (= (length my-test--recorded-warnings) 3))) ; 除外 2 件 + 縮退 1 件
+  (let ((yas-snippet-dirs (list 'my-test-definitely-unbound-symbol "/no/such/dir")))
+    (should-not (my-test-deferred--yas-call
+                 '("除外した.*my-test-definitely-unbound-symbol"
+                   "除外した.*/no/such/dir"
+                   "yas-global-mode を有効化しない")
+                 #'my/yas-setup))
+    (should-not yas-snippet-dirs))
   ;; グローバルの yas-global-mode は上記に影響されず有効なまま
   (should (default-value 'yas-global-mode)))
 

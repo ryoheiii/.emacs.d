@@ -3,6 +3,7 @@
 ;; 各コマンドを固定入力で実行し、結果と対象外データの保全を確認する。
 ;;; Code:
 (require 'ert)
+(require 'ert-x)
 (require 'cl-lib)
 (require 'symbol-overlay)
 (require 'my-gtags)
@@ -695,7 +696,10 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
                (lambda (&rest _) (error "fixture: 辞書の起動失敗"))))
       (dolist (mode '(c-mode markdown-mode))
         (with-temp-buffer
-          (funcall mode)
+          (let ((inhibit-message t))
+            (ert-with-message-capture messages
+              (funcall mode)
+              (should (string-search "fixture: 辞書の起動失敗" messages))))
           (should-not flyspell-mode)
           (should-not (bound-and-true-p my/flyspell-auto-enabled))
           (should-not (memq #'my/flyspell-stop-auto-on-growth after-change-functions)))))))
@@ -1193,9 +1197,20 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
                            ("(defun broken (" . 1)))
             (with-temp-file file
               (insert ";;; probe.el --- fixture -*- lexical-binding: t; -*-\n" (car entry)))
-            (let ((command-line-args-left (list file)) result)
+            (let* ((command-line-args-left (list file))
+                   result diagnostics
+                   ;; 故意に入れた未定義変数の警告がエラーへ昇格したことも確認する。
+                   (byte-compile-log-warning-function
+                    (lambda (text _pos _fill level) (push (cons level text) diagnostics)))
+                   (inhibit-message t))
               (cl-letf (((symbol-function 'kill-emacs) (lambda (status &rest _) (setq result status))))
                 (my-lint-el-run))
+              (if (string-search "my-test-new-free-variable" (car entry))
+                  (progn
+                    (should (= (length diagnostics) 1))
+                    (should (eq (caar diagnostics) :error))
+                    (should (string-search "my-test-new-free-variable" (cdar diagnostics))))
+                (should-not diagnostics))
               (should (eq result (cdr entry))))))
       (delete-directory root t))))
 

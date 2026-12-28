@@ -41,6 +41,8 @@ emacs -nw                              # 初回は straight がパッケージ�
 - `--gui` は `--setup` と `--install` に付けられる。`--setup --gui no` は GUI 依存を省く。`--install` では GUI バックエンドを
   `gtk3`（既定）/ `lucid` / `pgtk`（Wayland）/ `no`（端末専用）から選ぶ。`--setup` を `--gui no` にしたなら `--install` も `--gui no` にする。
 - tree-sitter 対応の Emacs と `git` が既にある環境では、`--setup` が C/C++ の文法も導入する。
+- Fcitx を使わない環境で GTK 版の起動時に `GLib-GIO-CRITICAL` の `g_dbus_proxy_new` 警告が出る場合は、
+  `GTK_IM_MODULE=gtk-im-context-simple emacs` で起動する。指定はその起動にだけ適用され、Emacs 内の Mozc は引き続き使える。
 - アクションの一覧、短縮形、ダウンロード元を変える環境変数は `./emacs-setup.sh --help` を参照。
 
 ### 外部ツール
@@ -158,6 +160,7 @@ GNU Global を使うプロジェクトでは、初回だけ `M-x ggtags-create-t
 
 - Linux では Mozc で入力する。GUI では `変換` で ON、`無変換` で OFF、`半角/全角` でトグル。
   端末にはこれらのキーが届かないため、`M-x toggle-input-method` で切り替えるか、端末側の IME を使う。
+  Mozc の初回読み込み時に `$XDG_CONFIG_HOME`（既定は `~/.config`）がなければ、所有者専用で作成する。
 - Migemo により `C-s` やミニバッファの絞り込みでローマ字のまま日本語を引ける。
 
 ### Markdown / Org
