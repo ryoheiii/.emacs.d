@@ -95,6 +95,34 @@
         (should-not copilot--track-changes-id)
         (should-not copilot--opened-buffers)))))
 
+(ert-deftest my-test-completion-stress-copilot-server-location ()
+  "自動開始の判定と起動コマンドが、明示したパスと導入先で一致する。"
+  :tags '(:completion-stress)
+  (skip-unless (my/copilot-available-p))
+  (require 'copilot)
+  (let* ((copilot-install-dir (make-temp-file "copilot-server-" t))
+         (windows (eq system-type 'windows-nt))
+         (name (if windows "test-server.exe" "test-server"))
+         (dir (if windows copilot-install-dir (file-name-concat copilot-install-dir "bin")))
+         (file (file-name-concat dir name))
+         (exec-path (list temporary-file-directory)))
+    (unwind-protect
+        (progn
+          (make-directory dir t)
+          (with-temp-file file)
+          (set-file-modes file #o700)
+          (dolist (copilot-server-executable (list file name))
+            (should (equal file (copilot-server-executable)))
+            (should (my/copilot-server-available-p)))
+          ;; 本体の defcustom が未評価なら、Customize の保存値だけがある。
+          (cl-letf (((symbol-value 'copilot-server-executable) nil)
+                    ((get 'copilot-server-executable 'saved-value) (list file)))
+            (makunbound 'copilot-server-executable)
+            (should (my/copilot-server-available-p)))
+          (let ((copilot-server-executable "missing"))
+            (should-not (my/copilot-server-available-p))))
+      (delete-directory copilot-install-dir t))))
+
 (ert-deftest my-test-completion-stress-copilot-executable ()
   "起動処理の中だけ探索結果を共有する。再起動時は PATH の変更を反映する。"
   :tags '(:completion-stress)
@@ -130,7 +158,7 @@
              (copilot--opened-buffers nil)
              (copilot--workspace-folders nil)
              (kill-emacs-hook nil)
-             id sent)
+             id sent opened-text)
         (unwind-protect
             (cl-letf (((symbol-function 'my/copilot-server-available-p) (lambda () t))
                       ((symbol-function 'copilot-server-executable) (lambda () invocation-directory))
@@ -138,6 +166,10 @@
                       ((symbol-function 'copilot--workspace-root) #'ignore)
                       ((symbol-function 'jsonrpc-connection-send)
                        (lambda (_connection &rest args)
+                         (when (eq (plist-get args :method) 'textDocument/didOpen)
+                           (setq opened-text (thread-first args (plist-get :params)
+                                                           (plist-get :textDocument)
+                                                           (plist-get :text))))
                          (if (eq (plist-get args :method) 'initialize)
                              (setq id (plist-get args :id))
                            (push (plist-get args :method) sent)))))
@@ -163,7 +195,16 @@
                  (jsonrpc-connection-receive conn (list :id id :result nil))
                  (should (equal (reverse sent)
                                 '(initialized workspace/didChangeConfiguration
-                                  textDocument/didOpen textDocument/didChange))))
+                                  textDocument/didOpen textDocument/didChange)))
+                 ;; モード切替で古い文書を閉じ、戻った際は変更後の本文で開き直す。
+                 (setq sent nil)
+                 (text-mode)
+                 (should-not copilot--opened-buffers)
+                 (should (equal sent '(textDocument/didClose)))
+                 (insert "\nint other;")
+                 (prog-mode)
+                 (should (eq (car sent) 'textDocument/didOpen))
+                 (should (equal opened-text (buffer-string))))
                 ('error
                  (jsonrpc-connection-receive conn (list :id id :error '(:code -1)))
                  (should-not copilot--connection)
