@@ -494,8 +494,12 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
         (progn
           (make-directory (expand-file-name "alias" root))
           (dolist (v '("v22.1.0" "v22.1.9" "v22.10.0" "v220.0.0"))
-            (make-directory (expand-file-name (concat "versions/node/" v "/bin") root) t))
-          (make-directory (expand-file-name "versions/node/v22.11.0" root))
+            (let ((bin (file-name-concat root "versions/node" v "bin")))
+              (make-directory bin t)
+              (make-symbolic-link (expand-file-name invocation-name invocation-directory)
+                                  (file-name-concat bin "node"))))
+          ;; 新しい版の導入途中で bin だけがあっても、実行可能な版を優先する。
+          (make-directory (expand-file-name "versions/node/v22.11.0/bin" root) t)
           (setenv "NVM_DIR" root)
           (dolist (entry '(("v22.1" . "v22.1.9") ("22" . "v22.10.0") ("22.1.0" . "v22.1.0")))
             (with-temp-file (expand-file-name "alias/default" root) (insert (car entry)))
