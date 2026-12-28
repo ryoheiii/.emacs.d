@@ -165,7 +165,7 @@ GNU Global を使うプロジェクトでは、初回だけ `M-x ggtags-create-t
 
 ### GitHub Copilot
 
-Node.js と Copilot language server を導入して `M-x copilot-login` で認証すると、`prog-mode` のバッファでインライン補完が動く
+Node.js と Copilot language server を導入して `M-x copilot-login` で認証すると、`prog-mode` 系のファイルでインライン補完が動く
 （導入手順は [外部ツール](#外部ツール)）。`C-c j` が補完、`C-c J` が Chat のプレフィックス
 （全キーは [キーバインド一覧](docs/keybindings.md#github-copilot)）。有効・無効の切り替えは [Copilot の有効と無効](#copilot-の有効と無効)。
 
@@ -193,6 +193,10 @@ Node.js と Copilot language server を導入して `M-x copilot-login` で認�
 
 `M-x my/copilot-toggle` で `auto` と `nil` を切り替えて `custom/custom.el` へ保存する。
 GitHub へ到達できない環境では、[復元手順](#github-へ到達できない環境) の 3 のとおり初回起動の前に `nil` にする。
+
+起動時の `*scratch*` など、ファイルを開いていないバッファでは自動起動しない。
+最初のソースファイルを開くとサーバーの初期化が裏で進み、その間も編集できる。
+初期化が終わると補完が使える。ファイルのないバッファでも `C-c j m` で手動起動できる。
 
 本文が送信上限（既定 100 万文字）以上のバッファでは Copilot を自動起動しない。
 自動起動後に編集中の本文が上限へ達した場合も停止し、再接続時の切り詰めを防ぐ。
