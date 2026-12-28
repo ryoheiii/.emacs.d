@@ -32,8 +32,7 @@
       kept-old-versions 1
       backup-by-copying t      ; コピーでバックアップし、元ファイルのリンク関係を保つ
       auto-save-default t
-      delete-auto-save-files t
-      create-lockfiles nil)    ; .#lock は作業ディレクトリを汚すため無効を維持
+      delete-auto-save-files t)
 
 ;; auto-save-visited-mode の idle 自動保存は save-some-buffers 経由で before-save-hook と
 ;; after-save-hook を走らせる。入力途中の末尾空白を消したり 30 秒ごとにモードラインを

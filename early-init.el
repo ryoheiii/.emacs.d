@@ -81,6 +81,10 @@
     (make-directory directory t)))
 ;; Emacs 内で作る一時ファイル。外部ツールの TMPDIR は変更しない。
 (setq temporary-file-directory (file-name-as-directory my-temp-dir))
+;; 同じ環境の Emacs 間で編集競合を検出する。深いパスも短いロック名にする。
+(setq lock-file-name-transforms
+      `((,(rx bos (* anything) eos) ,(replace-quote my-temp-dir) sha256))
+      remote-file-name-inhibit-locks t)
 
 ;; jka-compr はシェル経由のとき一時ファイル名を引用せずにリダイレクトする。
 ;; 空白などの引用が必要な保存先だけ、圧縮コマンドを直接実行する。

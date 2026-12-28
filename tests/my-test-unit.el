@@ -86,6 +86,18 @@
                                         'insert-file-contents)
                 'epa-file-handler))))
 
+(ert-deftest my-test-unit-local-lock-names ()
+  "長いパスや改行、区切りの前後の ! があっても別々の短いロック名を使う。"
+  :tags '(:unit)
+  (let* ((part (make-string 45 ?日))
+         (dir (my-set-emacs part "/" part "\n/"))
+         (a (make-lock-file-name (expand-file-name "a!/b.txt" dir)))
+         (b (make-lock-file-name (expand-file-name "a/!b.txt" dir))))
+    (should-not (equal a b))
+    (should (equal (file-name-directory a) my-temp-dir))
+    (should (<= (string-bytes (file-name-nondirectory a)) 255))
+    (should remote-file-name-inhibit-locks)))
+
 (ert-deftest my-test-unit-backup-distinct-paths ()
   "区切りの前後に ! があっても自動保存と世代バックアップを共有しない。"
   :tags '(:unit)
