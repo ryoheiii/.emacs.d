@@ -277,8 +277,8 @@ ERROR へ落とすため、既定の規則が桁 0 しか返せなくなる。�
 (defun my/c-ts-indent-rules ()
   "標準の k&r より先に評価する google-c-style 相当の差分規則を返す.
 モードフックで `treesit-simple-indent-override-rules' へ置く."
-  (let* ((offset c-ts-indent-offset)
-         (half (/ offset 2)))
+  ;; モード起動後にファイルローカル変数が反映されるため、幅は整形時に読む。
+  (let ((half (lambda (&rest _) (/ c-ts-indent-offset 2))))
     `(;; google-c-style の (access-label . /): public: 等をメンバより半段浅く置く。
       ;; ERROR 状態でも access_specifier は照合できるため ERROR 規則より前へ置く
       ;; （順序を逆にすると入力途中だけ 1 段深くなる）。
@@ -290,7 +290,7 @@ ERROR へ落とすため、既定の規則が桁 0 しか返せなくなる。�
       ;; google-c-style の (innamespace . 0): namespace 本体をインデントしない
       ((n-p-gp nil "declaration_list" "namespace_definition") parent-bol 0)
       ;; google-c-style の (case-label . +): case を switch から 1 段下げる
-      ((node-is "case_statement") standalone-parent ,offset))))
+      ((node-is "case_statement") standalone-parent c-ts-indent-offset))))
 
 (provide 'my-c-ts-edit)
 ;;; my-c-ts-edit.el ends here

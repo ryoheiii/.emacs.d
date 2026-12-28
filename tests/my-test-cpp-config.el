@@ -419,7 +419,12 @@ C と C++ は独立に判定するため、ここでは cpp 側だけを検査�
       ;; (case-label . +): switch から 1 段下げる
       (should (= (funcall column-of "switch (x) {") 8))
       (should (= (funcall column-of "case 1:") 12))
-      (should (= (funcall column-of "break;") 16))))
+      (should (= (funcall column-of "break;") 16))
+      ;; .dir-locals.el などでモード起動後に幅が変わっても差分規則が追随する。
+      (setq-local c-ts-indent-offset 2)
+      (indent-region (point-min) (point-max))
+      (should (equal (mapcar column-of '("public:" "void f(" "switch (" "case 1:" "break;"))
+                     '(1 2 4 6 8)))))
   ;; C/C++ 共通の構造体でも、標準規則と差分規則が両方効くこと。
   (dolist (mode (if (my/treesit-cc-grammar-ready-p 'c)
                    '(c-ts-mode c++-ts-mode)
