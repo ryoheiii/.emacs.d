@@ -66,6 +66,26 @@
   :tags '(:unit)
   (should (file-directory-p my-backup-dir)))
 
+(ert-deftest my-test-unit-draft-recovery ()
+  "ファイルのない下書きも recover-session が組み立てる名前で見つかる。"
+  :tags '(:unit)
+  (dolist (name (list "draft" (make-string 80 ?日)))
+    (with-temp-buffer
+      (rename-buffer name t)
+      (setq default-directory my-temp-dir)
+      (let* ((auto (make-auto-save-file-name))
+             (buffer-file-name (my-set-backup (substring (file-name-nondirectory auto) 1 -1))))
+        (should (file-in-directory-p auto my-backup-dir))
+        (should (equal (make-auto-save-file-name) auto))))))
+
+(ert-deftest my-test-unit-backup-encrypted-file ()
+  "短縮後も暗号化ファイルのバックアップを Emacs が判別できる。"
+  :tags '(:unit)
+  (let ((file (my-set-temp "!sample.gpg")))
+    (should (eq (find-file-name-handler (car (find-backup-file-name file))
+                                        'insert-file-contents)
+                'epa-file-handler))))
+
 (ert-deftest my-test-unit-backup-distinct-paths ()
   "区切りの前後に ! があっても自動保存と世代バックアップを共有しない。"
   :tags '(:unit)
