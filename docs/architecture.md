@@ -45,10 +45,18 @@ loads/inits/NN-*.el   init-loader が番号順に読み込む設定モジュー�
 ## 実行時データの扱い
 
 `var/` は実行中に変わるデータの保存先。履歴・設定値は `state/`、再作成できるデータは `cache/` に置く。
+`var/` と直下の 5 ディレクトリは新規作成時に所有者専用（Unix では `0700`）とし、既存の権限は変えない。
+Copilot Chat はトークンの保存先をほかのユーザーが使える場合、警告して無効にする。
 設定からのパス構築には [パスヘルパー](../.claude/rules/codebase-map.md#パスヘルパー関数) を使う。
+
+Customize と `enable-command` / `disable-command` は `custom/custom.el` に保存する。
+EWW のブックマーク、IELM の履歴、Org ID 一覧、Pandoc の共通設定は `var/state/`、
+Org のキャッシュは `var/cache/org-persist/` を使う。旧配置の `.org-id-locations` と
+`pandoc-mode/` がある場合は相対参照を保つため、それぞれ元の場所で使い続ける。
 
 Emacs 内の一時ファイルは `var/tmp/` を使う。外部ツールの `TMPDIR`、OS のソケット、
 GitHub の共有認証ファイル（`~/.config/github-copilot/`）は各ツールの保存先を使う。
+下書きの自動保存は復旧用に `var/backup/` に残す。ロックファイルは無効のため、複数の Emacs で同じファイルを同時編集しない。
 
 `var/` と `loads/straight/` は手で編集しない。削除は Emacs を終了してから
 [クリーンアップ](../README.md#クリーンアップ) のコマンドで行う。
