@@ -1022,10 +1022,10 @@ download_emacs_tarball() {
     exit 1
 }
 
-# 別のソースツリーで make uninstall を実行しない。切れたリンクも残す。
-require_unlinked_emacs_source() {
-    if [ -L "$EMACS_SRC_DIR" ]; then
-        echo "Error: $EMACS_SRC_DIR が symlink のため操作を中止します。" >&2
+# 別のソースツリーや共有先のパッケージを変更しない。切れたリンクも残す。
+require_unlinked_directory() {
+    if [ -L "$1" ]; then
+        echo "Error: $1 が symlink のため操作を中止します。" >&2
         exit 1
     fi
 }
@@ -1042,7 +1042,7 @@ install_emacs() {
     # ダウンロードや展開より前に検証する。後段で弾くと、ソースツリーが残った状態で
     # 失敗し、次回の正しい install まで拒否されてしまう。
     validate_gui_toolkit "$GUI"
-    require_unlinked_emacs_source
+    require_unlinked_directory "$EMACS_SRC_DIR"
     [ -d "$EMACS_SRC_DIR" ] && { echo "ソースツリーが残っています。先に $0 --uninstall を実行してください。" >&2; exit 1; }
 
     # 空の並列数で make -j を実行すると、同時ジョブ数が無制限になる。
@@ -1173,7 +1173,7 @@ uninstall_fallback_cleanup() {
 }
 
 uninstall_emacs() {
-    require_unlinked_emacs_source
+    require_unlinked_directory "$EMACS_SRC_DIR"
     echo "Uninstalling Emacs..."
     [ ! -d "$EMACS_SRC_DIR" ] && { echo "No Emacs installation found."; exit 0; }
     if [ -f "$EMACS_SRC_DIR/.build-only" ]; then
@@ -1253,6 +1253,7 @@ clean() {
 
 ##### Emacs 完全クリーンアップ（パッケージ含む） #####
 clean_all() {
+    require_unlinked_directory "$LOADS_DIR"
     echo "Cleaning all Emacs-related files, including packages..."
     clean
     if [ -d "$LOADS_DIR/$PACKAGE_DIR" ]; then
@@ -1392,6 +1393,7 @@ extract_rollback() {
 # 一時ディレクトリは $LOADS_DIR 配下へ作る。別ファイルシステムだと
 # フェーズ B の rename が跨げないため。
 extract_package() (
+    require_unlinked_directory "$LOADS_DIR"
     require_commands tar mktemp
 
     local live="$LOADS_DIR/$PACKAGE_DIR"

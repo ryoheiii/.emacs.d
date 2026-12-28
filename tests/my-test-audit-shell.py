@@ -261,6 +261,25 @@ class AuditShellTests(unittest.TestCase):
                 self.assertEqual((external / 'sentinel').read_text(), 'keep')
                 link.unlink()
 
+    def test_linked_loads_allows_packing_but_not_replacement_or_deletion(self):
+        """loads が共有先へのリンクなら、削除・復元を始める前に止める。"""
+        loads = self.package_tree().parent
+        shared = self.root / 'shared'
+        loads.rename(shared)
+        loads.symlink_to(shared)
+        self.assertEqual(self.setup_cmd('--packing-package').returncode, 0)
+        history = self.repo / 'var/state/history'
+        history.parent.mkdir(parents=True)
+        history.write_text('keep')
+        marker = shared / 'straight/local'
+        for action in ('--extract-package', '--clean-all'):
+            with self.subTest(action=action):
+                marker.write_text('keep')
+                self.assertNotEqual(self.setup_cmd(action).returncode, 0)
+                self.assertTrue(loads.is_symlink())
+                self.assertEqual(marker.read_text(), 'keep')
+                self.assertEqual(history.read_text(), 'keep')
+
     def test_failed_archive_preserves_previous_archive(self):
         self.package_tree()
         archive = self.repo / 'package.tar.gz'

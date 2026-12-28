@@ -36,6 +36,7 @@ lockfile は、各パッケージで使う Git コミットを記録した一覧
 GitHub へ到達できない環境へパッケージを持ち込むときに使う。手順は README の
 [GitHub へ到達できない環境](../README.md#github-へ到達できない環境)。ここでは `--extract-package` の挙動と失敗時の復旧を書く。
 
+- `loads/` 自体がシンボリックリンクなら、リンク先のパッケージを守るため `--extract-package` と `--clean-all` は処理前に中止する。アーカイブの作成はできる。
 - 作成・復元には `straight/repos/` とその下の `straight.el/` が実ディレクトリ、`straight.el/bootstrap.el` と
   `straight/versions/default.el` が空でない通常ファイルとして必要。欠落やリンクを検出したら、置き換え前に中止する。
   復元時はアーカイブ内の `straight/` と `straight/versions/` がリンクの場合も中止する。各パッケージ内部のリンクは保持する。
