@@ -1187,8 +1187,8 @@ exit 18
         self.assertIn('t1_window_setup bare n=1 min=0.1000', result.stdout)
         self.assertNotIn('99.0000', result.stdout)
 
-    def test_bench_rejects_outputs_in_either_work_directory(self):
-        """作業用ディレクトリを作り直しても、両モードの計測結果を失わない。"""
+    def test_bench_rejects_unsafe_outputs_before_measurement(self):
+        """作業場所に入る出力と、集計できない出力先外の生ログを計測前に拒否する。"""
         self.env.update(BENCH_REPO_ROOT=str(self.root), LOADAVG_MAX='100000', RETRY_MAX='0')
         self.stub('script', 'echo "MY_BENCH t1_window_setup=0.1"\n')
         bench = self.root / 'var/cache/bench'
@@ -1199,7 +1199,10 @@ exit 18
         (alias / 'raw').symlink_to(self.root / 'logs')
         external.mkdir()
         (external / 'raw').symlink_to(bench / 'bare/logs')
-        for out in (bench / 'bare', Path('var/cache/bench/now/results'), alias, external):
+        out_dir = self.root / 'results'
+        out_dir.mkdir()
+        (out_dir / 'raw').symlink_to(self.root / 'results-logs')
+        for out in (bench / 'bare', Path('var/cache/bench/now/results'), alias, external, out_dir):
             with self.subTest(out=out):
                 manifest = self.root / out / 'bare-manifest.tsv'
                 log = self.root / out / 'raw/previous.log'
@@ -1211,6 +1214,7 @@ exit 18
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(manifest.read_text(), 'previous')
                 self.assertEqual(log.read_text(), 'keep')
+                self.assertEqual(list(log.parent.iterdir()), [log])
 
     def test_failed_bench_rerun_preserves_previous_manifest(self):
         fake = self.root / 'bench-repo'
@@ -1219,9 +1223,20 @@ exit 18
         shutil.copyfile(ROOT / 'tests/my-bench-run.sh', script)
         self.env.update(LOADAVG_MAX='100000', RETRY_MAX='0')
         self.stub('script', 'echo "MY_BENCH t1_window_setup=0.1"\n')
-        out = fake / 'var/cache/bench/bare-results'
-        result = self.run_cmd('bash', str(script), 'bare', '1', str(out))
+        # 出力先自体のリンクと、出力先内を指す raw のリンクは集計できる。
+        target = fake / 'var/cache/bench/bare-results'
+        (target / 'logs').mkdir(parents=True)
+        (target / 'raw').symlink_to('logs')
+        out = self.root / 'out'
+        out.symlink_to(target)
+        # 相対パスで起動しても CDPATH 上の別プロジェクトに作業場所を作らない。
+        (self.home / 'tests').mkdir()
+        self.env['CDPATH'] = str(self.home)
+        result = self.run_cmd('bash', 'tests/my-bench-run.sh', 'bare', '1', str(out), cwd=fake)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((fake / 'var/cache/bench/bare/run-bench.sh').is_file())
+        summary = self.run_cmd('bash', str(ROOT / 'tests/my-bench-summarize.sh'), str(out))
+        self.assertEqual(summary.returncode, 0, summary.stderr)
         manifest = (out / 'bare-manifest.tsv').read_bytes()
         log_path = out / manifest.decode().split('\t')[0]
         log = log_path.read_bytes()

@@ -16,7 +16,7 @@ MODE="${1:?mode (now|bare) が必要です}"
 TRIALS="${2:?試行数が必要です}"
 OUT_DIR="${3:?出力ディレクトリが必要です}"
 
-PROBE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PROBE_ROOT="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="${BENCH_REPO_ROOT:-$PROBE_ROOT}"
 EMACS="${EMACS:-emacs}"
 # git -C の作業場所や隔離先のリンクから見ても、呼び出し元と同じ場所を指す。
@@ -58,14 +58,19 @@ test "$(uname)" = Linux || { echo "my-bench-run: Linux が必要です" >&2; exi
 
 # どちらのモードで再計測しても、作業場所の削除に manifest や生ログを巻き込まない。
 bench_dir="$(realpath -m -- "${BENCH_ROOT%/*}")"
-for output in "$OUT_DIR" "$OUT_DIR/raw"; do
-  resolved="$(realpath -m -- "$output")"
+out_dir="$(realpath -m -- "$OUT_DIR")"
+raw_dir="$(realpath -m -- "$OUT_DIR/raw")"
+for resolved in "$out_dir" "$raw_dir"; do
   case "$resolved/" in
     "$bench_dir/bare/"*|"$bench_dir/now/"*)
       echo "Error: 計測結果の出力先は作業用の bare/ と now/ の外に指定してください。" >&2
       exit 1 ;;
   esac
 done
+if [[ "$raw_dir/" != "${out_dir%/}/"* ]]; then
+  echo "Error: 出力先の外にある raw は集計できません。" >&2
+  exit 1
+fi
 
 (umask 077; mkdir -p "$OUT_DIR/raw")
 
