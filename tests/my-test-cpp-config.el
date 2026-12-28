@@ -45,10 +45,12 @@
     (should (eq xref-search-program 'ripgrep))))
 
 (ert-deftest my-test-cpp-config-cc-file-mode ()
-  "\".cc\" は c++-mode に割り当てる (c-mode 割当の回帰を検知する)."
+  "大文字小文字を区別する環境では .cc と .C を C++、.c を C として扱う。"
   :tags '(:cpp-config)
-  (should (eq (alist-get "\\.cc\\'" auto-mode-alist nil nil #'equal)
-              'c++-mode)))
+  (let ((case-fold-search nil))
+    (dolist (file '("sample.cc" "sample.C"))
+      (should (eq (assoc-default file auto-mode-alist #'string-match) 'c++-mode)))
+    (should (eq (assoc-default "sample.c" auto-mode-alist #'string-match) 'c-mode))))
 
 (ert-deftest my-test-cpp-config-grep-command ()
   "C-c g の grep 初期入力は文字列 + grep-command-position で構成する.

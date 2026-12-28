@@ -79,8 +79,8 @@
 ;;;; cc-mode - 拡張子の割り当てと編集設定
 (use-package cc-mode
   :straight nil
-  :mode (("\\.C\\'"    . c-mode)
-         ("\\.cc\\'"   . c++-mode)
+  ;; 大文字の .C は cc-mode 標準の C++ 判定に任せる。
+  :mode (("\\.cc\\'"   . c++-mode)
          ("\\.nut\\'"  . c++-mode)
          ("\\.cpp\\'"  . c++-mode)
          ("\\.hh\\'"   . c++-mode)
