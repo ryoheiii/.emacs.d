@@ -95,6 +95,26 @@
         (should-not copilot--track-changes-id)
         (should-not copilot--opened-buffers)))))
 
+(ert-deftest my-test-completion-stress-copilot-executable ()
+  "起動処理の中だけ探索結果を共有する。再起動時は PATH の変更を反映する。"
+  :tags '(:completion-stress)
+  (skip-unless (my/copilot-available-p))
+  (require 'copilot)
+  (let ((copilot-server-executable "copilot-language-server")
+        (copilot-lsp-server-version nil)
+        (calls 0))
+    (dolist (path (list invocation-directory temporary-file-directory))
+      (cl-letf (((symbol-function 'executable-find)
+                 (lambda (name &optional _remote)
+                   (should (equal name "copilot-language-server"))
+                   (cl-incf calls)
+                   path))
+                ((symbol-function 'copilot-installed-version) #'ignore)
+                ((symbol-function 'copilot--make-connection)
+                 (lambda () (throw 'command (car (copilot--command))))))
+        (should (equal path (catch 'command (copilot--start-server))))))
+    (should (= calls 2))))
+
 (ert-deftest my-test-completion-stress-copilot-startup ()
   "初期化応答を待たずに編集でき、応答後に元の順序で通知する。"
   :tags '(:completion-stress)

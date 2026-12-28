@@ -73,8 +73,8 @@
   (prescient-aggressive-file-save t)
   (prescient-save-file (my-set-history "prescient-save.el"))
   :config
-  ;; prescient-persist-mode は autoload なし → パッケージは即ロード、ファイル I/O のみ遅延
-  (run-with-idle-timer 1 nil #'prescient-persist-mode 1))
+  ;; 履歴の読み込みは初回の整列まで Prescient 自身が遅延する。
+  (prescient-persist-mode 1))
 
 ;;; Vertico-prescient - `vertico` 用のスコアリング
 (use-package vertico-prescient

@@ -17,6 +17,7 @@
 (use-package mozc
   :straight t
   :unless IS-WINDOWS
+  :commands mozc-mode
   :init
   (setq default-input-method "japanese-mozc"))
 
