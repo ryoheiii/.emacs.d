@@ -422,6 +422,17 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
                 ((symbol-function 'consult-grep) (lambda (&rest args) (cons 'grep args))))
         (should (equal (my/consult-ripgrep-or-grep remote-dir "init")
                        (list (if installed 'rg 'grep) remote-dir "init")))
+        ;; C-u で検索先を選んだ後の実行環境で判定する。
+        (cl-letf (((symbol-function 'consult--directory-prompt)
+                   (lambda (_prompt dir)
+                     (should (equal dir '(4)))
+                     (list "検索" '(".") remote-dir)))
+                  ((symbol-function 'consult--ripgrep-make-builder)
+                   (lambda (_) (throw 'builder 'rg)))
+                  ((symbol-function 'consult--grep-make-builder)
+                   (lambda (_) (throw 'builder 'grep))))
+          (should (eq (catch 'builder (my/consult-ripgrep-or-grep '(4)))
+                      (if installed 'rg 'grep))))
         (let ((default-directory remote-dir))
           (should (equal (my/consult-ripgrep-or-grep)
                          (list (if installed 'rg 'grep) nil nil)))
@@ -624,6 +635,9 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
       (with-temp-buffer
         (funcall mode)
         (insert-char ?a 3000)
+        (should flyspell-mode)
+        (my/consult-yasnippet-preview
+         (lambda () (insert "a") (delete-char -1)))
         (should flyspell-mode)
         (insert "a")
         (should-not flyspell-mode)))))
