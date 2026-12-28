@@ -36,10 +36,18 @@ jobs:
         if: runner.os == 'macOS'
         with:
           version: '31.1'
-      - uses: jcs090218/setup-emacs-windows@754079f286ddffd48dbdf261192e8e1568ff4e21 # v5
+      - name: Windows 版 Emacs 31.1 を導入
         if: runner.os == 'Windows'
-        with:
-          version: '31.1'
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\emacs.zip"
+          $dir = "$env:RUNNER_TEMP\emacs"
+          Invoke-WebRequest -Uri https://ftp.gnu.org/gnu/emacs/windows/emacs-31/emacs-31.1.zip -OutFile $zip -MaximumRetryCount 3
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '96a1018e9de877e77768ca884007f1a9df44889e9ae81ae3ca3d904b5681b8b6') {
+            throw 'Windows 版 Emacs の SHA-256 が一致しません'
+          }
+          [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $dir)
+          "$dir\bin" >> $env:GITHUB_PATH
       - name: 固定した依存で起動・OS分岐・パスを検証
         shell: bash
         run: |
