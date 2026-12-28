@@ -13,12 +13,16 @@ lockfile は、各パッケージで使う Git コミットを記録した一覧
 1. `M-x straight-pull-all` で全パッケージの新しいソースを取得する。
 2. `make test` を実行する。
 3. `M-x straight-freeze-versions` で現在使っている版を lockfile に記録する。
-4. 更新した lockfile をコミットする。更新に合わせて設定を直したときは、同じコミットに含める。
+4. `git diff -- loads/straight/versions/default.el` で差分を確認する。現在の環境で無効なパッケージは一覧から消えるため、
+   その分だけ更新前の行を戻してからコミットする。対象は OS 別の `tr-emacs-ime-module`・`w32-ime.el`・`mozc`、
+   端末環境別の `xclip`・`emacs-corfu-terminal`・`popon` など。設定変更も同じコミットに含める。
 
 - パッケージを追加・削除したときも手順 3〜4 で lockfile を更新する。依存に組み込みパッケージが含まれるときは
   [組み込みパッケージの固定](#組み込みパッケージの固定) も確認する。
-- lockfile にはそのセッションで有効なパッケージだけが書かれる。Copilot を無効にした環境で更新すると Copilot 関連が
-  lockfile から消えるため、更新は Copilot が有効な環境（Node.js あり）で行う。
+- 更新は Copilot が有効な環境（Node.js あり）で行う。
+- Mozc の初回取得では Git 履歴を固定コミットのみに絞る。既存のクローンはそのまま使う。
+  `undo-fu-session` は同じコミットを GitHub の Emacs Mirror から取得する。旧取得先のクローンでは
+  更新時に straight からリモートの変更確認が出ることがある。
 - CI は lockfile のリビジョンを適用し、導入済みの repo と照合する。lockfile に無い repo と、repo が見つからない lockfile の
   エントリは、どちらも失敗になる。OS 限定などで導入しないことがある repo は、`.github/workflows/test.yml` の
   `LOCK_ALLOW_MISSING` と `.github/workflows/platform.yml` の `--allow-missing` へ追加する（名前は lockfile のキー）。
