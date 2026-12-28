@@ -880,27 +880,43 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
       (delete-directory dir t))))
 
 (ert-deftest my-test-audit-markdown-export-failed-converter ()
-  "変換器が途中で失敗しても部分出力を HTML の自動保存対象にしない。"
+  "変換中の原稿と HTML だけを自動保存から除き、失敗時に元へ戻す。"
   :tags '(:audit)
   (require 'markdown-mode)
   (let* ((directory (make-temp-file "my-test-md-error-" t))
          (output (expand-file-name "document.html" directory))
-         html)
+         (other (expand-file-name "other.txt" directory))
+         (was auto-save-visited-mode)
+         html side auto-saves)
     (unwind-protect
         (with-temp-buffer
           (markdown-mode)
           (setq buffer-file-name (expand-file-name "document.md" directory))
           (insert "元の本文\n")
           (with-temp-file output (insert "前回の出力\n"))
-          (setq html (find-file-noselect output))
+          (setq html (find-file-noselect output)
+                side (find-file-noselect other))
           (with-current-buffer html (read-only-mode 1))
-          (let ((markdown-before-export-hook
-                 (list (lambda () (insert "変換用の一時変更\n"))))
-                (markdown-command
-                 (lambda (_begin _end buffer)
-                   (with-current-buffer buffer (insert "変換途中"))
-                   (user-error "変換失敗"))))
+          (with-current-buffer side (insert "別の編集\n"))
+          (auto-save-visited-mode 1)
+          (let* ((names (mapcar (lambda (buf)
+                                  (with-current-buffer buf
+                                    (auto-save-mode 1)
+                                    buffer-auto-save-file-name))
+                                (list (current-buffer) html side)))
+                 (markdown-before-export-hook
+                  (list (lambda () (insert "変換用の一時変更\n"))))
+                 (markdown-command
+                  (lambda (_begin _end buffer)
+                    (with-current-buffer buffer (insert "変換途中"))
+                    ;; 実ファイルの保存で消える前に #…# の有無を調べる。
+                    (do-auto-save t)
+                    (setq auto-saves (mapcar #'file-exists-p names))
+                    (apply (timer--function auto-save--timer) (timer--args auto-save--timer))
+                    (user-error "変換失敗"))))
             (should-error (my-markdown-export t) :type 'user-error))
+          (should (equal auto-saves '(nil nil t)))
+          (should (file-exists-p other))
           (should (equal (buffer-string) "元の本文\n"))
           (should (buffer-modified-p))
           (should-not (file-exists-p buffer-file-name))
@@ -911,9 +927,11 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
           (with-temp-buffer
             (insert-file-contents output)
             (should (equal (buffer-string) "前回の出力\n"))))
-      (when (buffer-live-p html)
-        (with-current-buffer html (set-buffer-modified-p nil))
-        (kill-buffer html))
+      (auto-save-visited-mode (if was 1 -1))
+      (dolist (buf (list html side))
+        (when (buffer-live-p buf)
+          (with-current-buffer buf (set-buffer-modified-p nil))
+          (kill-buffer buf)))
       (delete-directory directory t))))
 
 (ert-deftest my-test-audit-markdown-pandoc-arguments ()
