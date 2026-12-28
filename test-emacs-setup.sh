@@ -578,7 +578,8 @@ STUB
 build_pkg_tree() {
     local marker="$1"
     rm -rf "$PKG_LIVE"
-    mkdir -p "$PKG_LIVE/repos/$marker-pkg" "$PKG_LIVE/versions"
+    mkdir -p "$PKG_LIVE/repos/$marker-pkg" "$PKG_LIVE/versions" "$PKG_LIVE/repos/straight.el"
+    printf "%s\n" "(provide 'straight)" > "$PKG_LIVE/repos/straight.el/bootstrap.el"
     printf '%s\n' "$marker" > "$PKG_LIVE/repos/$marker-pkg/file.el"
     printf '(%s)\n' "$marker" > "$PKG_LIVE/versions/default.el"
 }

@@ -1284,15 +1284,21 @@ run_package_build() {
 # tar は指定された symlink の参照先を収録しない。作成・展開のどちらでも
 # 必須項目の実体を確かめる。各パッケージの内部リンクはそのまま扱う。
 validate_package_targets() {
-    local base="$1"
+    local base="$1" file
     if [ -L "$base/$PACKAGE_REPOS" ] || [ ! -d "$base/$PACKAGE_REPOS" ]; then
         echo "Error: $PACKAGE_REPOS には実体のあるディレクトリが必要です。" >&2
         return 1
     fi
-    if [ -L "$base/$PACKAGE_LOCKFILE" ] || [ ! -f "$base/$PACKAGE_LOCKFILE" ]; then
-        echo "Error: $PACKAGE_LOCKFILE には通常ファイルが必要です。" >&2
+    if [ -L "$base/$PACKAGE_REPOS/straight.el" ]; then
+        echo "Error: straight.el のリンク先は収録できません。" >&2
         return 1
     fi
+    for file in "$PACKAGE_LOCKFILE" "$PACKAGE_REPOS/straight.el/bootstrap.el"; do
+        if [ -L "$base/$file" ] || [ ! -f "$base/$file" ] || [ ! -s "$base/$file" ]; then
+            echo "Error: $file には空でない通常ファイルが必要です。" >&2
+            return 1
+        fi
+    done
 }
 
 ##### パッケージディレクトリの圧縮 #####
