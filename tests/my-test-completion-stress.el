@@ -32,6 +32,31 @@
                        "abc-long"))
         (should (= calls 2))))))
 
+(ert-deftest my-test-completion-stress-flx-cache-bounded ()
+  "異なる候補を検索し続けても、古い解析結果を手放し、再検索の順序を保つ。"
+  :tags '(:completion-stress)
+  (require 'flx)
+  (let* ((my/input-query "abc")
+         (my/flx-cache (make-hash-table :test 'equal))
+         (flx-file-cache (flx-make-filename-cache))
+         (names (list (propertize "abc-long" 'display "候補") "ab-c" "a-b-c"))
+         (order (prescient-completion-sort (copy-sequence names))))
+    (should (gethash "abc-long" flx-file-cache))
+    (should-not (seq-some (lambda (key) (text-properties-at 0 (car key)))
+                          (hash-table-keys my/flx-cache)))
+    ;; 同じ候補を絞り直しただけなら、解析結果とスコアを再利用する。
+    (dotimes (i 6000)
+      (puthash (cons "abc-long" (number-to-string i)) nil my/flx-cache))
+    (should (equal order (prescient-completion-sort (copy-sequence names))))
+    (should (gethash "abc-long" flx-file-cache))
+    (should (> (hash-table-count my/flx-cache) 6000))
+    (dotimes (i 6000)
+      (puthash (number-to-string i) nil flx-file-cache))
+    (prescient-completion-sort (list "abc" "abcd"))
+    (should-not (gethash "abc-long" flx-file-cache))
+    (should (= 2 (hash-table-count my/flx-cache)))
+    (should (equal order (prescient-completion-sort (copy-sequence names))))))
+
 (ert-deftest my-test-completion-stress-minibuffer-before-password-library ()
   "パスワード機能の初回ロード前も通常の入力を開き、機密入力では補完しない。"
   :tags '(:completion-stress)
