@@ -8,6 +8,7 @@
 # --clean / --clean-all は $HOME/.emacs.d 配下を実際に削除する。
 # 直接実行による実データ破壊を防ぐため、冒頭でサンドボックス判定を行う。
 
+unset CDPATH
 TEST_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=tests/my-test-sandbox-guard.sh
 . "$TEST_DIR/tests/my-test-sandbox-guard.sh"
@@ -1653,7 +1654,9 @@ assert_install_verify() {
     dir="$(harness_mktemp)" || harness_fatal "一時ディレクトリを作成できません。"
     make_install_stubs "$dir"
     rm -rf "$HOME/.local"
-    err="$(PATH="$dir:$PATH" FAKE_EMACS_MODE="$mode" \
+    # CDPATH に同名の空ディレクトリがあっても展開したソースを使う。
+    mkdir "$dir/emacs" || harness_fatal "CDPATH の準備に失敗しました。"
+    err="$(CDPATH="$dir" PATH="$dir:$PATH" FAKE_EMACS_MODE="$mode" \
         "$SCRIPT" --install 30.2 2>&1 >/dev/null)"
     rc=$?
     [ "$rc" -eq "$expected_exit" ] || problems="$problems exit=$rc(期待 $expected_exit)"

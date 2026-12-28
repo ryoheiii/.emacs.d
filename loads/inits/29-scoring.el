@@ -23,12 +23,14 @@
 
   (defun my/get-flx-score (str query)
     "STR と QUERY のスコアを返し、一致なしの nil もキャッシュする。"
-    (let* ((key (cons str query))
-           (cached (gethash key my/flx-cache 'missing)))
+    (let ((cached (gethash (cons str query) my/flx-cache 'missing)))
       (if (eq cached 'missing)
           ;; 一時エラーは記録せず、次回の補完で従来どおり再試行する。
           (condition-case nil
-              (puthash key (car (flx-score str query flx-file-cache)) my/flx-cache)
+              ;; 表示用の属性に含まれるマーカーなどを両キャッシュに残さない。
+              (let ((plain (substring-no-properties str)))
+                (puthash (cons plain query)
+                         (car (flx-score plain query flx-file-cache)) my/flx-cache))
             (error nil))
         cached)))
 
@@ -49,6 +51,11 @@
 
   (defun my/prescient-limit-flx (original candidates)
     "候補が多いときは ORIGINAL の履歴・頻度・長さによる整列だけを使う。"
+    ;; 解析結果は候補一覧約 2 回分、軽いスコアはその 10 回分の絞り込みまで残す。
+    ;; 同じ一覧の比較中にキャッシュを捨てないよう、整列の前に判定する。
+    (when (or (>= (hash-table-count flx-file-cache) 6000)
+              (>= (hash-table-count my/flx-cache) 60000))
+      (my/clear-flx-cache))
     ;; Vertico と Corfu が表示件数を更新するのは整列後。比較のたびに前回の
     ;; 表示件数を参照せず、今回の候補リストを上限まで一度だけ確認する。
     (if (and (eq prescient-tiebreaker #'my/flx-tiebreaker)

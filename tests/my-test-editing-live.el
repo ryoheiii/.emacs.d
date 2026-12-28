@@ -125,7 +125,7 @@
             (should (equal (car regexp-search-ring) (regexp-quote "A.b")))))))))
 
 (ert-deftest my-test-editing-live-window-resizer-directions ()
-  "上下どちらの窓からも n で境界を下へ、p で上へ動かす。"
+  "2、3 分割のどの窓からも f/b で境界を右/左に、n/p で下/上に動かす。"
   :tags '(:tty-live)
   (my-test-editing-live--fixture
     (let ((resize-mini-windows nil)
@@ -133,16 +133,22 @@
       (unwind-protect
           (dolist (tabs '(1 -1))
             (tab-bar-mode tabs)
-            (delete-other-windows)
-            (let ((upper (selected-window))
-                  (lower (split-window-below)))
-              (dolist (window (list upper lower))
-                (select-window window)
-                (let ((height (window-total-height upper)))
-                  (execute-kbd-macro (kbd "C-c C-r n q"))
-                  (should (= (window-total-height upper) (1+ height)))
-                  (execute-kbd-macro (kbd "C-c C-r p q"))
-                  (should (= (window-total-height upper) height))))))
+            (dolist (count '(2 3))
+              (dolist (horizontal '(nil t))
+                (delete-other-windows)
+                (funcall (if horizontal #'my/split-window-horizontally-n
+                           #'my/split-window-vertically-n) count)
+                (let ((windows (window-list))
+                      (size (if horizontal #'window-total-width #'window-total-height)))
+                  (dolist (window windows)
+                    (select-window window)
+                    ;; 右端・下端の窓だけ、境界を右・下へ動かすと小さくなる。
+                    (let ((before (funcall size))
+                          (delta (if (eq window (car (last windows))) -1 1)))
+                      (execute-kbd-macro (kbd (if horizontal "C-c C-r f q" "C-c C-r n q")))
+                      (should (= (funcall size) (+ before delta)))
+                      (execute-kbd-macro (kbd (if horizontal "C-c C-r b q" "C-c C-r p q")))
+                      (should (= (funcall size) before))))))))
         (tab-bar-mode (if original 1 -1))))))
 
 (ert-deftest my-test-editing-live-windows-tabs-and-buffers ()

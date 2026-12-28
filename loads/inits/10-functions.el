@@ -86,11 +86,11 @@
 ;; ウィンドウリサイズ機能
 (defun my/window-resizer ()
   "キー入力で現在のウィンドウの大きさを調整する。
-[f] → 増加, [b] ← 減少, [n] ↓ 増加, [p] ↑ 減少, 他のキーで終了。"
+[f] 右、[b] 左、[n] 下、[p] 上へ境界を動かす。他のキーで終了。"
   (interactive)
-  ;; タブバーやメニューバーの有無にかかわらず、分割領域の端で判定する。
-  (let ((dx (if (window-at-side-p nil 'left) 1 -1))
-        (dy (if (window-at-side-p nil 'top) 1 -1))
+  ;; 通常は右・下の境界が動く。右端・下端では反対側の境界が動く。
+  (let ((dx (if (window-at-side-p nil 'right) -1 1))
+        (dy (if (window-at-side-p nil 'bottom) -1 1))
         c)
     (catch 'end-flag
       (while t

@@ -23,7 +23,7 @@
 set -Eeuo pipefail
 
 # 正の対照が外部環境で変質するのを防ぐ。必要なケースだけ明示的に設定する。
-unset SHELLCHECK_OPTS
+unset SHELLCHECK_OPTS CDPATH
 
 GUARD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$GUARD_DIR/.." && pwd)"

@@ -1073,7 +1073,7 @@ install_emacs() {
     tar xf "$TAR_FILE" --transform="s/^emacs-$VERSION/emacs/"
 
     # ビルドとインストール
-    cd emacs
+    cd "$EMACS_SRC_DIR"
     ./autogen.sh
 
     local -a CONFIG_OPTS=(

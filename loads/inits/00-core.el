@@ -80,6 +80,9 @@ idle 自動保存では光らせない。"
   (unless (or my/auto-save-visited-in-progress
               my/preserve-trailing-whitespace
               find-file-literally
+              ;; 通常の find-file でもバイナリと判定される場合がある。
+              (and buffer-file-coding-system
+                   (memq (coding-system-base buffer-file-coding-system) '(no-conversion raw-text)))
               (derived-mode-p 'markdown-mode 'diff-mode))
     (delete-trailing-whitespace)))
 (add-hook 'before-save-hook #'my/delete-trailing-whitespace-except-markdown)

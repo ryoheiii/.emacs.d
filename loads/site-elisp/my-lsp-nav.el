@@ -210,7 +210,8 @@ LSP 管理下なら clangd の switchSourceHeader を使う (src/ と include/ �
     (prog1 (if (and target (or (get-file-buffer target) (file-regular-p target)))
                (find-file target)
              (let ((ff-always-try-to-create nil))
-               (ff-find-other-file)))
+               ;; #include 行でも現在のファイルに対応する対を探す。
+               (ff-find-other-file nil t)))
       (when (and (marker-buffer origin) (not (eq (marker-buffer origin) (current-buffer))))
         (xref-push-marker-stack origin)))))
 
