@@ -152,6 +152,14 @@
   (should (memq 'my/copilot-maybe-enable (default-value 'prog-mode-hook)))
   (should-not (memq 'copilot-mode (default-value 'prog-mode-hook))))
 
+(ert-deftest my-test-packages-copilot-chat-build ()
+  "Chat の本体だけを使い、開発用のディレクトリ設定をコンパイルしない。"
+  :tags '(:invariant)
+  (skip-unless (my/copilot-available-p))
+  (let ((library (locate-library "copilot-chat")))
+    (should library)
+    (should-not (file-exists-p (expand-file-name ".dir-locals.el" (file-name-directory library))))))
+
 ;;; 起動時ブロッキング
 ;; find-at-startup は loads/straight/repos 配下を同期走査するため、起動が
 ;; リポジトリ規模とページキャッシュの温度に比例してブロックする。
