@@ -18,6 +18,7 @@
 (declare-function treesit-parent-until "treesit")
 (declare-function treesit-node-start "treesit.c")
 (declare-function treesit-node-end "treesit.c")
+(declare-function irony-cdb-autosetup-compile-options "irony-cdb" ())
 (declare-function my/safe-irony-completion-at-point "31-editing")
 (declare-function my/gtags-guard-output-sentinel "my-gtags")
 (declare-function my/gtags-guard-definition-source "my-gtags" (original &rest args))
@@ -89,11 +90,16 @@ irony 本体の `irony--locate-server-executable' と同じ探索経路を使う
 未導入の環境では irony をロードせず、cape + ggtags のフォールバックに任せる。"
     (when (my/irony-server-available-p)
       (irony-mode 1)))
+
+  (defun my/irony-setup-compile-options ()
+    "irony 有効時だけコンパイル設定を探し、Eglot への切り替え時には再探索しない。"
+    (when (bound-and-true-p irony-mode)
+      (irony-cdb-autosetup-compile-options)))
   :hook ((c-mode      . my/irony-maybe-enable)
          (c++-mode    . my/irony-maybe-enable)
          (c-ts-mode   . my/irony-maybe-enable)
          (c++-ts-mode . my/irony-maybe-enable)
-         (irony-mode  . irony-cdb-autosetup-compile-options))
+         (irony-mode  . my/irony-setup-compile-options))
   :custom
   ;; irony-server の導入先 (実体は <prefix>/bin/irony-server)
   (irony-server-install-prefix my/irony-server-prefix)

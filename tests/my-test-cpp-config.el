@@ -940,6 +940,24 @@ my/irony-maybe-enable がサーバー未導入時のロードを止めるため�
         (my/irony-maybe-enable)
         (should enabled)))))
 
+(ert-deftest my-test-cpp-config-irony-cdb-only-when-enabled ()
+  "Eglot への切り替えで irony を止めるとき、コンパイル設定を再探索しない。"
+  :tags '(:cpp-config)
+  (require 'irony)
+  (require 'irony-cdb)
+  (with-temp-buffer
+    (let* ((calls 0)
+           (irony-cdb-compilation-databases
+            (list (lambda (_) (cl-incf calls) nil))))
+      (cl-letf (((symbol-function 'my/irony-server-available-p) (lambda () t)))
+        (c++-mode))
+      (should irony-mode)
+      (should (= calls 1))
+      (cl-letf (((symbol-function 'eglot-managed-p) (lambda () t)))
+        (my/eglot-cc-suppress-irony))
+      (should-not irony-mode)
+      (should (= calls 1)))))
+
 ;;; フォーカス・タグ検索
 (ert-deftest my-test-cpp-config-focus-change ()
   :tags '(:cpp-config)
