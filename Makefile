@@ -15,6 +15,10 @@ STRAIGHT_BUILD_NAME ?= build
 STRAIGHT_BUILD ?= $(STRAIGHT_DIR)/$(STRAIGHT_BUILD_NAME)
 STRAIGHT_VERSIONS ?= $(STRAIGHT_DIR)/versions
 TEST_STRAIGHT_DIR ?= $(STRAIGHT_DIR)
+# 隔離先のリンクも Emacs も make の作業ディレクトリを基準にする。
+# abspath は空白でパスを分割するため、相対パスにだけ接頭辞を付ける。
+absolute_path = $(if $(filter /%,$(firstword $(1))),,$(CURDIR)/)$(1)
+STRAIGHT_BASE_DIR := $(call absolute_path,$(STRAIGHT_DIR))/../
 TEST_TREESIT_EXPECT ?= auto
 TEST_TREESIT_DIR ?=
 MY_TTY_LIVE_TEST ?= my-test-tty-live.el
@@ -35,7 +39,7 @@ EMACS_TEST_OPTIONS = \
 	--eval "(setq native-comp-jit-compilation nil)" \
 	--eval "(setq use-package-expand-minimally t)" \
 	--eval "(setq use-package-verbose 'errors)" \
-	--eval "(setq my-straight-base-dir-override \"$(STRAIGHT_DIR)/../\")" \
+	--eval "(setq my-straight-base-dir-override \"$(STRAIGHT_BASE_DIR)\")" \
 	--eval "(defvar my-test--recorded-warnings nil)" \
 	--eval "(defun my-test--record-warning (type message &optional level &rest _) (push (list type message level) my-test--recorded-warnings))" \
 	--eval "(advice-add 'display-warning :before 'my-test--record-warning)"
@@ -66,7 +70,7 @@ if [[ -e "$$test_root/loads/straight" || -L "$$test_root/loads/straight" ]]; the
 	find "$$test_root/loads/straight" -depth -delete; \
 fi; \
 mkdir -p "$$test_root/loads"; \
-ln -s "$(TEST_STRAIGHT_DIR)" "$$test_root/loads/straight"; \
+ln -s "$(call absolute_path,$(TEST_STRAIGHT_DIR))" "$$test_root/loads/straight"; \
 if [ -n "$(TEST_TREESIT_DIR)" ]; then \
 	mkdir -p "$$test_root/var/packages/tree-sitter"; \
 	cp -a "$(TEST_TREESIT_DIR)/." "$$test_root/var/packages/tree-sitter/"; \
@@ -106,7 +110,7 @@ stty cols $(MY_TTY_LIVE_COLUMNS) rows $(MY_TTY_LIVE_ROWS)
 export TERM=$(MY_TTY_LIVE_TERM)
 export HOME="$$test_root"
 export XDG_CACHE_HOME="$$test_root/xdg-cache"
-export MY_TTY_TEST_STRAIGHT_BASE_DIR="$(STRAIGHT_DIR)/../"
+export MY_TTY_TEST_STRAIGHT_BASE_DIR="$(STRAIGHT_BASE_DIR)"
 exec $(EMACS) -nw --no-site-file --no-site-lisp \
   --init-directory="$$test_root" \
   "$$test_root/tty-fixture.txt.gz" \
@@ -316,7 +320,7 @@ test-gui: | prepare-straight
 	$(SHELL) -eu -c "$$MY_TTY_LIVE_SETUP"; \
 	status=0; \
 	HOME="$$test_root" XDG_CACHE_HOME="$$test_root/xdg-cache" \
-	MY_TTY_TEST_STRAIGHT_BASE_DIR="$(STRAIGHT_DIR)/../" \
+	MY_TTY_TEST_STRAIGHT_BASE_DIR="$(STRAIGHT_BASE_DIR)" \
 	timeout 180 $(EMACS) --no-site-file --no-site-lisp --init-directory="$$test_root" \
 		-L "$(TESTS_DIR)" -l "$(TESTS_DIR)/my-test-gui.el" || status=$$?; \
 	cat "$$test_root/gui-results.log"; \
