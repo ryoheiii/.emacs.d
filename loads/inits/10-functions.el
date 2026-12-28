@@ -28,25 +28,24 @@
 
 ;;; ファイル関連
 ;;;; ファイルパス・ファイル名をキルリングへ保存
-(defun my/copy-to-clipboard-and-message (text message)
-  "TEXT をキルリングへ保存し、ミニバッファに MESSAGE を表示する。"
+(defun my/copy-to-clipboard-and-message (text label)
+  "TEXT をキルリングへ保存し、ミニバッファに LABEL とともに表示する。"
   (kill-new text)
-  (message "%s" message))
+  (message "%s: %s" label text))
 
 (defun my/copy-file-path ()
   "現在のファイルの絶対パスをキルリングへ保存し、ミニバッファに表示する。"
   (interactive)
   (when buffer-file-name
     (my/copy-to-clipboard-and-message (file-truename buffer-file-name)
-                                      (format "ファイルの絶対パスをコピーしました: %s" buffer-file-name))))
+                                      "ファイルの絶対パスをコピーしました")))
 
 (defun my/copy-file-name ()
   "現在のファイル名をキルリングへ保存し、ミニバッファに表示する。"
   (interactive)
   (when buffer-file-name
-    (let ((file-name (file-name-nondirectory buffer-file-name)))
-      (my/copy-to-clipboard-and-message file-name
-                                        (format "ファイル名をコピーしました: %s" file-name)))))
+    (my/copy-to-clipboard-and-message (file-name-nondirectory buffer-file-name)
+                                      "ファイル名をコピーしました")))
 
 ;;; ウィンドウ管理
 (defun my/split-window-n (count split size)

@@ -387,7 +387,10 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
     (let ((interprogram-cut-function (lambda (text &optional _) (setq copied text))))
       (my/copy-file-name)
       (should (equal (car kill-ring) "test-%s.c"))
-      (should (equal copied "test-%s.c")))))
+      (should (equal copied "test-%s.c"))
+      (cl-letf (((symbol-function 'file-truename) (lambda (_) "/tmp/real-%s.c")))
+        (should (string-suffix-p "/tmp/real-%s.c" (my/copy-file-path)))
+        (should (equal copied "/tmp/real-%s.c"))))))
 
 (ert-deftest my-test-audit-package-candidates ()
   :tags '(:audit)
