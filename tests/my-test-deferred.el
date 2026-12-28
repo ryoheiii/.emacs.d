@@ -38,9 +38,14 @@
   "編集時に版を調べず、Pandoc 変換を繰り返しても調べるのは初回だけ。"
   :tags '(:deferred)
   (require 'my-markdown)
-  (let ((my-markdown-pandoc-command nil) (calls 0))
+  (let ((my-markdown-pandoc-command nil) (calls 0)
+        (find (symbol-function 'executable-find)))
     (cl-letf (((symbol-function 'my-get-pandoc-version)
-               (lambda () (cl-incf calls) 3)))
+               (lambda () (cl-incf calls) 3))
+              ((symbol-function 'executable-find)
+               (lambda (name &rest args)
+                 (should-not (member name '("markdown" "pandoc" "markdown_py" "cmark" "cmark-gfm")))
+                 (apply find name args))))
       (with-temp-buffer
         (markdown-mode)
         (should (zerop calls))
