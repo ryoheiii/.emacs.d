@@ -30,6 +30,36 @@
     (should (equal 1 (plist-get (gethash "mozc" straight--recipe-cache) :depth)))
     (should (locate-library "mozc"))))
 
+(ert-deftest my-test-tty-copilot-chat-public-cache ()
+  "他の利用者にも開かれた保存先では Chat の自動ロードも登録しない。"
+  :tags '(:tty)
+  (skip-unless (and (not IS-WINDOWS) (my/copilot-available-p)))
+  (let* ((cache (make-temp-file "my-test-chat-" t))
+         (chat (expand-file-name "copilot-chat" cache)))
+    (unwind-protect
+        (with-temp-buffer
+          (make-directory chat)
+          (set-file-modes chat #o755)
+          (let ((status
+                 (call-process
+                  (expand-file-name invocation-name invocation-directory)
+                  nil (current-buffer) nil "-Q" "--batch"
+                  "--eval" (prin1-to-string
+                            `(setq user-emacs-directory ,user-emacs-directory
+                                   my-cache-dir ,(file-name-as-directory cache)
+                                   my-straight-base-dir-override ,straight-base-dir
+                                   native-comp-jit-compilation nil))
+                  "-l" (my-set-emacs "early-init.el") "-l" (my-set-emacs "init.el")
+                  "--eval" "(unless (and (featurep '35-copilot) (commandp 'copilot-mode)
+                                         (not (commandp 'copilot-chat-display))
+                                         (not (gethash \"copilot-chat\" straight--recipe-cache)))
+                                (kill-emacs 2))")))
+            (ert-info ((buffer-string))
+              (should (eql status 0))
+              (should (search-backward "Chat を無効" nil t))))
+          (should (= (file-modes chat) #o755)))
+      (delete-directory cache t))))
+
 ;;; 端末向け Corfu
 (ert-deftest my-test-tty-corfu-terminal-enabled ()
   :tags '(:tty)
@@ -94,6 +124,8 @@ corfu-popupinfo は tty 子フレームで有効にするため対象外とす�
                 (should flash-spec)
                 (should (local-variable-p 'face-remapping-alist))
                 (should (timerp timer))
+                ;; 連続入力で idle にならなくても色を戻す。
+                (should (memq timer timer-list))
                 (cancel-timer timer)
                 ;; 別バッファに移ってから発火しても、保存元の cookie を除去する。
                 (with-temp-buffer (funcall (timer--function timer)))
@@ -116,7 +148,7 @@ corfu-popupinfo は tty 子フレームで有効にするため対象外とす�
         (other (generate-new-buffer " *save-flash-other*"))
         (my/auto-save-visited-in-progress nil)
         (my/mode-line-flash-timer nil)
-        timer other-before)
+        timer other-timer other-before)
     (unwind-protect
         (progn
           (with-current-buffer other
@@ -128,14 +160,24 @@ corfu-popupinfo は tty 子フレームで有効にするため対象外とす�
                             (cdr (assq 'mode-line face-remapping-alist))))
             (setq timer my/mode-line-flash-timer))
           (should (timerp timer))
+          ;; 続けて保存した別のバッファも個別に光らせる。
+          (with-current-buffer other
+            (my/flash-mode-line-on-save)
+            (setq other-timer my/mode-line-flash-timer)
+            (should (timerp other-timer))
+            (should-not (eq timer other-timer)))
           (kill-buffer source)
           (should-not (buffer-live-p source))
           (cancel-timer timer)
           (with-current-buffer other
             (funcall (timer--function timer))
+            (should (eq other-timer my/mode-line-flash-timer))
+            (cancel-timer other-timer)
+            (funcall (timer--function other-timer))
             (should (equal face-remapping-alist other-before)))
           (should-not my/mode-line-flash-timer))
       (when (timerp timer) (cancel-timer timer))
+      (when (timerp other-timer) (cancel-timer other-timer))
       (dolist (buffer (list source other))
         (when (buffer-live-p buffer) (kill-buffer buffer))))))
 

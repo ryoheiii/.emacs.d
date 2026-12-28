@@ -16,10 +16,17 @@ MODE="${1:?mode (now|bare) が必要です}"
 TRIALS="${2:?試行数が必要です}"
 OUT_DIR="${3:?出力ディレクトリが必要です}"
 
-REPO_ROOT="${BENCH_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 PROBE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="${BENCH_REPO_ROOT:-$PROBE_ROOT}"
 EMACS="${EMACS:-emacs}"
+# git -C の作業場所や隔離先のリンクから見ても、呼び出し元と同じ場所を指す。
+if [[ $REPO_ROOT != /* ]]; then
+  REPO_ROOT="$PWD/$REPO_ROOT"
+fi
 STRAIGHT_DIR="${STRAIGHT_DIR:-$REPO_ROOT/loads/straight}"
+if [[ $STRAIGHT_DIR != /* ]]; then
+  STRAIGHT_DIR="$PWD/$STRAIGHT_DIR"
+fi
 BENCH_SUBDIR="var/cache/bench/$MODE"
 BENCH_ROOT="$REPO_ROOT/$BENCH_SUBDIR"
 

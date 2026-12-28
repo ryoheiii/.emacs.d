@@ -419,7 +419,12 @@ C と C++ は独立に判定するため、ここでは cpp 側だけを検査�
       ;; (case-label . +): switch から 1 段下げる
       (should (= (funcall column-of "switch (x) {") 8))
       (should (= (funcall column-of "case 1:") 12))
-      (should (= (funcall column-of "break;") 16))))
+      (should (= (funcall column-of "break;") 16))
+      ;; .dir-locals.el などでモード起動後に幅が変わっても差分規則が追随する。
+      (setq-local c-ts-indent-offset 2)
+      (indent-region (point-min) (point-max))
+      (should (equal (mapcar column-of '("public:" "void f(" "switch (" "case 1:" "break;"))
+                     '(1 2 4 6 8)))))
   ;; C/C++ 共通の構造体でも、標準規則と差分規則が両方効くこと。
   (dolist (mode (if (my/treesit-cc-grammar-ready-p 'c)
                    '(c-ts-mode c++-ts-mode)
@@ -583,17 +588,49 @@ ERROR そのものの場合に限る。関数本体の中だけが壊れてい�
     (insert "int x;\n    ")
     (my/c-ts-hungry-delete-backward)
     (should (equal (buffer-string) "int x;")))
+  ;; 通常の空白削除は組み込みのフィールド境界を守る。
+  (dolist (command '(backward-delete-char-untabify my/c-ts-hungry-delete-backward))
+    (with-temp-buffer
+      (insert "int x;  " (propertize "    " 'field 'input))
+      (let ((backward-delete-char-untabify-method 'all))
+        (call-interactively command))
+      (should (equal (buffer-string) "int x;  "))))
   (with-temp-buffer
     (c++-mode)
     (insert "/* comment    ")
     (my/c-ts-hungry-delete-backward)
     (should (equal (buffer-string) "/* comment   ")))
+  (with-temp-buffer
+    (c++-mode)
+    (insert "\"a    ")
+    (save-excursion (insert "b\""))
+    (my/c-ts-hungry-delete-backward)
+    (should (equal (buffer-string) "\"a   b\"")))
+  (with-temp-buffer
+    (c++-mode)
+    (insert "int x;\n    ")
+    (let ((transient-mark-mode t))
+      (push-mark (- (point) 2) t t)
+      (my/c-ts-hungry-delete-backward))
+    (should (equal (buffer-string) "int x;\n  ")))
   ;; 前置引数付きは通常の 1 文字削除へ戻す
   (with-temp-buffer
     (c++-mode)
     (insert "int x;\n    ")
     (my/c-ts-hungry-delete-backward t)
     (should (equal (buffer-string) "int x;\n   "))))
+
+(ert-deftest my-test-cpp-config-c-ts-hungry-delete-continuation ()
+  "マクロの継続行を結合するとき、cc-mode と同じく行末のバックスラッシュも削除する。"
+  :tags '(:cpp-config)
+  (dolist (command '(c-electric-backspace my/c-ts-hungry-delete-backward))
+    (dolist (separator '(" \\\n    " " \\\n    \\\n    "))
+      (with-temp-buffer
+        (c++-mode)
+        (insert "#define RUN() foo();" separator)
+        (save-excursion (insert "bar();"))
+        (funcall command nil)
+        (should (equal (buffer-string) "#define RUN() foo();bar();"))))))
 
 (ert-deftest my-test-cpp-config-c-ts-layout-rules ()
   "自動改行の規則がリテラル・行途中・括弧内・アクセス指定子を正しく区別する."
@@ -824,12 +861,13 @@ helper の直接呼び出しでは electric-layout / electric-indent との連�
     (my-test-cpp-config--type ";")
     (should (equal (buffer-string) "#define END }\n;\n")))
   ;; DEL が ts モードでも hungry delete へ解決されること
-  (with-temp-buffer
-    (c++-ts-mode)
-    (insert "int x;\n    ")
-    (call-interactively (key-binding (kbd "DEL")))
-    (should (equal (buffer-substring-no-properties (point-min) (point-max))
-                   "int x;")))
+  (dolist (separator '("\n    " " \\\n    "))
+    (with-temp-buffer
+      (c++-ts-mode)
+      (insert "#define RUN() foo();" separator)
+      (save-excursion (insert "bar();"))
+      (call-interactively (key-binding (kbd "DEL")))
+      (should (equal (buffer-string) "#define RUN() foo();bar();"))))
   ;; 前置引数付きの実入力は cc-mode と同じく素通しになること
   (pcase-dolist (`(,ch ,n . ,expected)
                  '((?\; 1 . "int x;")

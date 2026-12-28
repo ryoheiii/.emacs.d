@@ -68,6 +68,28 @@ class AuditShellTests(unittest.TestCase):
         self.assertEqual(self.run_cmd(*cmd, cwd=ROOT).returncode, 0)
         self.assertEqual((target / lock).read_text(), 'keep')
 
+    def test_make_straight_paths_are_relative_to_checkout(self):
+        """隔離先からも、空白やリンクを含む指定先を参照できる。"""
+        self.unstaged_config()
+        cache = self.repo / 'cache dir/straight'
+        cache.mkdir(parents=True)
+        override = self.repo / 'other cache'
+        (self.root / 'shared').mkdir()
+        override.symlink_to(self.root / 'shared')
+        self.stub('emacs', 'printf "%s\\n" "$@"\n'
+                  'for arg; do case "$arg" in */early-init.el)\n'
+                  '  [ "${arg%/*}/loads/straight" -ef "$EXPECTED" ]; exit $?;;\n'
+                  'esac; done\nexit 1\n')
+        for path, options, expected in (('cache dir/straight', [], cache),
+                                        (str(cache), ['TEST_STRAIGHT_DIR=other cache'], override)):
+            with self.subTest(path=path):
+                self.env['EXPECTED'] = str(expected)
+                result = self.run_cmd('make', '--no-print-directory', '-f', str(ROOT / 'Makefile'),
+                                      'test-startup', 'EMACS=emacs', f'STRAIGHT_DIR={path}', *options,
+                                      cwd=self.repo)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f'my-straight-base-dir-override "{cache}/../"', result.stdout)
+
     def test_lsp_reproducer_applies_changes_inside_another_repo(self):
         config = self.unstaged_config()
         outer = self.root / 'output repo'
@@ -260,6 +282,25 @@ class AuditShellTests(unittest.TestCase):
                 self.assertTrue(link.is_symlink())
                 self.assertEqual((external / 'sentinel').read_text(), 'keep')
                 link.unlink()
+
+    def test_linked_loads_allows_packing_but_not_replacement_or_deletion(self):
+        """loads が共有先へのリンクなら、削除・復元を始める前に止める。"""
+        loads = self.package_tree().parent
+        shared = self.root / 'shared'
+        loads.rename(shared)
+        loads.symlink_to(shared)
+        self.assertEqual(self.setup_cmd('--packing-package').returncode, 0)
+        history = self.repo / 'var/state/history'
+        history.parent.mkdir(parents=True)
+        history.write_text('keep')
+        marker = shared / 'straight/local'
+        for action in ('--extract-package', '--clean-all'):
+            with self.subTest(action=action):
+                marker.write_text('keep')
+                self.assertNotEqual(self.setup_cmd(action).returncode, 0)
+                self.assertTrue(loads.is_symlink())
+                self.assertEqual(marker.read_text(), 'keep')
+                self.assertEqual(history.read_text(), 'keep')
 
     def test_failed_archive_preserves_previous_archive(self):
         self.package_tree()
@@ -1192,16 +1233,20 @@ class AuditShellTests(unittest.TestCase):
         emacs.write_text('#!/bin/sh\nprintf "%s\\n" "$HOME" > "$HOME/observed-home"\n'
                          'printf "MY_BENCH t1_window_setup=0.1\\nMY_BENCH end\\n"\n')
         emacs.chmod(0o755)
-        self.env.update(LOADAVG_MAX='100000', RETRY_MAX='0', EMACS=str(emacs))
+        cache = self.root / 'cache dir/straight'
+        cache.mkdir(parents=True)
+        self.env.update(LOADAVG_MAX='100000', RETRY_MAX='0', EMACS=str(emacs),
+                        BENCH_REPO_ROOT=fake.name, STRAIGHT_DIR='cache dir/straight')
         out = self.root / 'out space'
         for mode in ('bare', 'now'):
             with self.subTest(mode=mode):
-                result = self.run_cmd('bash', str(script), mode, '1', str(out))
+                result = self.run_cmd('bash', str(script), mode, '1', str(out), cwd=self.root)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(len((out / f'{mode}-manifest.tsv').read_text().splitlines()), 1)
                 bench = fake / 'var/cache/bench' / mode
                 self.assertEqual((bench / 'observed-home').read_text().strip(), str(bench))
                 if mode == 'now':
+                    self.assertTrue((bench / 'loads/straight').samefile(cache))
                     self.assertEqual((bench / 'my-bench-early-init-real.el').read_text(),
                                      (fake / 'early-init.el').read_text())
 

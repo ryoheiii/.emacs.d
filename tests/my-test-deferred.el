@@ -11,6 +11,18 @@
 (require 'ert)
 (require 'cl-lib)
 
+(ert-deftest my-test-deferred-recentf-idle-save ()
+  "最近使ったファイルの保存は有効な間だけ一つ予約する。"
+  :tags '(:deferred)
+  (require 'recentf)
+  (let ((was recentf-mode))
+    (unwind-protect
+        (dolist (arg '(1 1 -1 1 -1))
+          (recentf-mode arg)
+          (should (= (cl-count #'recentf-save-list timer-idle-list :key #'timer--function)
+                     (if (> arg 0) 1 0))))
+      (recentf-mode (if was 1 -1)))))
+
 (ert-deftest my-test-deferred-org-links ()
   "通常の編集とリンク保存では外部ビューアを読み込まず、リンクは初回から使える。"
   :tags '(:deferred)

@@ -36,7 +36,7 @@
 
 (defun my/c-ts-hungry-delete-backward (&optional arg)
   "直前の空白をまとめて削除する（cc-mode の hungry delete 相当）.
-改行も対象にする点まで `c-hungry-delete-backwards' に合わせる。
+改行とその直前の行継続記号も `c-hungry-delete-backwards' と同様に削除する。
 リージョン選択中は選択範囲を消す。ARG 付きとコメント・文字列の中では
 cc-mode の `c-backspace-function' と同じ通常削除へ戻す（kill-ring は使わない）。"
   (interactive "P")
@@ -44,8 +44,16 @@ cc-mode の `c-backspace-function' と同じ通常削除へ戻す（kill-ring �
    ((use-region-p) (delete-region (region-beginning) (region-end)))
    ((or arg (my/c-ts-in-literal-p))
     (backward-delete-char-untabify (prefix-numeric-value arg)))
-   (t (let ((backward-delete-char-untabify-method 'all))
-        (backward-delete-char-untabify 1)))))
+   (t
+    (let* ((end (point))
+           (start (save-excursion
+                    ;; 改行をまたいだときだけ行継続記号も空白として扱う。
+                    (while (and (< (skip-chars-backward " \t\n\r") 0)
+                                (eolp) (eq (char-before) ?\\))
+                      (backward-char))
+                    (constrain-to-field nil end)))
+           (backward-delete-char-untabify-method nil))
+      (backward-delete-char-untabify (max 1 (- end start)))))))
 
 ;;; 自動改行の条件
 ;; electric-layout は挿入位置の文脈を見ないため、規則側で判定する。
@@ -269,8 +277,8 @@ ERROR へ落とすため、既定の規則が桁 0 しか返せなくなる。�
 (defun my/c-ts-indent-rules ()
   "標準の k&r より先に評価する google-c-style 相当の差分規則を返す.
 モードフックで `treesit-simple-indent-override-rules' へ置く."
-  (let* ((offset c-ts-indent-offset)
-         (half (/ offset 2)))
+  ;; モード起動後にファイルローカル変数が反映されるため、幅は整形時に読む。
+  (let ((half (lambda (&rest _) (/ c-ts-indent-offset 2))))
     `(;; google-c-style の (access-label . /): public: 等をメンバより半段浅く置く。
       ;; ERROR 状態でも access_specifier は照合できるため ERROR 規則より前へ置く
       ;; （順序を逆にすると入力途中だけ 1 段深くなる）。
@@ -282,7 +290,7 @@ ERROR へ落とすため、既定の規則が桁 0 しか返せなくなる。�
       ;; google-c-style の (innamespace . 0): namespace 本体をインデントしない
       ((n-p-gp nil "declaration_list" "namespace_definition") parent-bol 0)
       ;; google-c-style の (case-label . +): case を switch から 1 段下げる
-      ((node-is "case_statement") standalone-parent ,offset))))
+      ((node-is "case_statement") standalone-parent c-ts-indent-offset))))
 
 (provide 'my-c-ts-edit)
 ;;; my-c-ts-edit.el ends here

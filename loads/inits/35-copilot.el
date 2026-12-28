@@ -295,117 +295,115 @@ prog-mode のバッファを開くたびにエラーになる。導入は M-x co
   ;; GitHub の共通認証ファイルは他のクライアントも使うので既定の場所を維持する。
   (with-file-modes #o700
     (make-directory (my-set-cache "copilot-chat/") t))
-  (use-package copilot-chat
-    ;; リンク先を含む既存の権限は変更せず、共有領域にはトークンを保存しない。
-    :if (or IS-WINDOWS
-            (zerop (logand (file-modes (my-set-cache "copilot-chat/")) #o077))
-            (progn
-              (display-warning 'copilot-chat "var/cache/copilot-chat/ の権限を確認してください（推奨 0700）。Chat を無効にしました。")
-              nil))
-    :no-require t
-    :straight (:host github :repo "chep/copilot-chat.el" :files ("*.el"))
-    :commands (copilot-chat-display copilot-chat-transient
-               copilot-chat-explain copilot-chat-review
-               copilot-chat-fix copilot-chat-optimize
-               copilot-chat-test copilot-chat-doc
-               copilot-chat-reset copilot-chat-insert-commit-message
-               copilot-chat-add-current-buffer copilot-chat-add-workspace
-               copilot-chat-list copilot-chat-ask-and-insert
-               copilot-chat-explain-defun copilot-chat-review-whole-buffer
-               copilot-chat-custom-prompt-selection copilot-chat-custom-prompt-mini-buffer
-               copilot-chat-set-model copilot-chat-cancel)
-    :bind (;; C-c J プレフィックス（Copilot Chat 操作）
-           ;; --- チャット表示 ---
-           ("C-c J J" . copilot-chat-display)                   ; チャットを開く
-           ("C-c J h" . copilot-chat-hide)                      ; チャットを隠す
-           ("C-c J t" . copilot-chat-transient)                  ; トランジェントメニュー
-           ;; --- コード分析（リージョン選択） ---
-           ("C-c J e" . copilot-chat-explain)                    ; コード説明
-           ("C-c J r" . copilot-chat-review)                     ; コードレビュー
-           ("C-c J f" . copilot-chat-fix)                        ; バグ修正提案
-           ("C-c J o" . copilot-chat-optimize)                   ; 最適化提案
-           ("C-c J T" . copilot-chat-test)                       ; テスト生成
-           ("C-c J d" . copilot-chat-doc)                        ; ドキュメント生成
-           ;; --- コード分析（選択不要） ---
-           ("C-c J E" . copilot-chat-explain-defun)              ; カーソル位置の関数を説明
-           ("C-c J R" . copilot-chat-review-whole-buffer)        ; バッファ全体をレビュー
-           ;; --- プロンプト・挿入 ---
-           ("C-c J p" . copilot-chat-custom-prompt-selection)    ; カスタムプロンプト（リージョン付）
-           ("C-c J P" . copilot-chat-custom-prompt-mini-buffer)  ; ミニバッファから質問
-           ("C-c J i" . copilot-chat-ask-and-insert)             ; 回答をカーソル位置に挿入
-           ("C-c J s" . copilot-chat-send-to-buffer)            ; コードブロックをバッファに送信
-           ("C-c J w" . copilot-chat-copy-code-at-point)        ; コードブロックをコピー
-           ;; --- コンテキスト管理 ---
-           ("C-c J a" . copilot-chat-add-current-buffer)         ; バッファをコンテキストに追加
-           ("C-c J A" . copilot-chat-add-workspace)              ; ワークスペース全体を追加
-           ("C-c J x" . copilot-chat-del-current-buffer)         ; バッファをコンテキストから除去
-           ("C-c J l" . copilot-chat-list)                       ; コンテキスト一覧
-           ;; --- その他 ---
-           ("C-c J g" . copilot-chat-insert-commit-message)      ; コミットメッセージ生成
-           ("C-c J m" . copilot-chat-set-model)                  ; モデル切り替え
-           ("C-c J c" . copilot-chat-cancel)                     ; 応答を中断
-           ("C-c J q" . copilot-chat-reset))                     ; チャットリセット
-    :init
-    ;; 遅延ロードを保ち、子メニューも初回表示から日本語にする。
-    (with-eval-after-load 'copilot-chat-transient
-      (dolist (entry
-               `(((0 0) . "操作")
-                 ((0 1) . "会話")
-                 ((0 2) . "質問")
-                 ((0 3) . "コード")
-                 ((0 4) . "補助")
-                 ("d" . "開く")
-                 ("h" . "隠す")
-                 ("x" . "リセット")
-                 ("g" . ,(my/key-guide-description 'copilot-chat-switch-to-buffer))
-                 ("q" . "戻る")
-                 ("M" . "モデル選択")
-                 ("C" . "コミット用")
-                 ("S" . ,(my/key-guide-description 'copilot-chat-save))
-                 ("L" . ,(my/key-guide-description 'copilot-chat-load))
-                 ("k" . ,(my/key-guide-description 'copilot-chat-kill-instance))
-                 ("p" . "選択に質問")
-                 ("i" . "回答を挿入")
-                 ("m" . "コミット文")
-                 ("y" . "コード挿入")
-                 ("s" . "コード送信")
-                 ("b" . ,(my/key-guide-description 'copilot-chat-transient-buffers))
-                 ("c" . ,(my/key-guide-description 'copilot-chat-transient-code))))
-        (transient-suffix-put 'copilot-chat-transient (car entry) :description (cdr entry)))
-      (dolist (entry
-               `(((0 0) . "質問に添える資料")
-                 ("a" . ,(my/key-guide-description 'copilot-chat-add-buffers))
-                 ("A" . ,(my/key-guide-description 'copilot-chat-add-buffers-in-current-window))
-                 ("d" . ,(my/key-guide-description 'copilot-chat-del-buffers))
-                 ("D" . ,(my/key-guide-description 'copilot-chat-list-clear-buffers))
-                 ("f" . ,(my/key-guide-description 'copilot-chat-add-files-under-dir))
-                 ("l" . "資料の一覧")
-                 ("c" . ,(my/key-guide-description 'copilot-chat-list-clear-buffers))
-                 ("q" . "戻る")))
-        (transient-suffix-put 'copilot-chat-transient-buffers (car entry) :description (cdr entry)))
-      (dolist (entry
-               `(((0 0) . "コード操作")
-                 ("e" . ,(my/key-guide-description 'copilot-chat-explain))
-                 ("E" . ,(my/key-guide-description 'copilot-chat-explain-symbol-at-line))
-                 ("r" . ,(my/key-guide-description 'copilot-chat-review))
-                 ("d" . ,(my/key-guide-description 'copilot-chat-doc))
-                 ("f" . ,(my/key-guide-description 'copilot-chat-fix))
-                 ("o" . ,(my/key-guide-description 'copilot-chat-optimize))
-                 ("t" . ,(my/key-guide-description 'copilot-chat-test))
-                 ("F" . ,(my/key-guide-description 'copilot-chat-explain-defun))
-                 ("c" . ,(my/key-guide-description 'copilot-chat-custom-prompt-function))
-                 ("R" . ,(my/key-guide-description 'copilot-chat-review-whole-buffer))
-                 ("q" . "戻る")))
-        (transient-suffix-put 'copilot-chat-transient-code (car entry) :description (cdr entry))))
-    :custom
-    (copilot-chat-default-save-dir (my-set-history "copilot-chat/"))
-    (copilot-chat-token-cache (my-set-cache "copilot-chat/token"))
-    (copilot-chat-models-cache-file (my-set-cache "copilot-chat/models.json"))
-    ;; モデルはサーバー側デフォルトに委ねる（C-c J m で切り替え可能）
-    (copilot-chat-frontend 'org)                                 ; org-mode フロントエンド
-    ;; org フロントエンド用システムプロンプト（日本語回答指示を末尾に追加）
-    (copilot-chat-org-prompt
-     "The user works in an IDE called Emacs which has an org major mode for keeping notes, authoring documents, computational notebooks, literate programming, maintaining to-do lists, planning projects, and more — in a fast and effective plain text system.
+  ;; :if では straight が先に自動ロードを登録する。共有領域なら宣言ごと省く。
+  (if (and (not IS-WINDOWS)
+           (not (zerop (logand (file-modes (my-set-cache "copilot-chat/")) #o077))))
+      (display-warning 'copilot-chat "var/cache/copilot-chat/ の権限を確認してください（推奨 0700）。Chat を無効にしました。")
+    (use-package copilot-chat
+      :no-require t
+      :straight (:host github :repo "chep/copilot-chat.el" :files ("*.el"))
+      :commands (copilot-chat-display copilot-chat-transient
+                 copilot-chat-explain copilot-chat-review
+                 copilot-chat-fix copilot-chat-optimize
+                 copilot-chat-test copilot-chat-doc
+                 copilot-chat-reset copilot-chat-insert-commit-message
+                 copilot-chat-add-current-buffer copilot-chat-add-workspace
+                 copilot-chat-list copilot-chat-ask-and-insert
+                 copilot-chat-explain-defun copilot-chat-review-whole-buffer
+                 copilot-chat-custom-prompt-selection copilot-chat-custom-prompt-mini-buffer
+                 copilot-chat-set-model copilot-chat-cancel)
+      :bind (;; C-c J プレフィックス（Copilot Chat 操作）
+             ;; --- チャット表示 ---
+             ("C-c J J" . copilot-chat-display)                   ; チャットを開く
+             ("C-c J h" . copilot-chat-hide)                      ; チャットを隠す
+             ("C-c J t" . copilot-chat-transient)                  ; トランジェントメニュー
+             ;; --- コード分析（リージョン選択） ---
+             ("C-c J e" . copilot-chat-explain)                    ; コード説明
+             ("C-c J r" . copilot-chat-review)                     ; コードレビュー
+             ("C-c J f" . copilot-chat-fix)                        ; バグ修正提案
+             ("C-c J o" . copilot-chat-optimize)                   ; 最適化提案
+             ("C-c J T" . copilot-chat-test)                       ; テスト生成
+             ("C-c J d" . copilot-chat-doc)                        ; ドキュメント生成
+             ;; --- コード分析（選択不要） ---
+             ("C-c J E" . copilot-chat-explain-defun)              ; カーソル位置の関数を説明
+             ("C-c J R" . copilot-chat-review-whole-buffer)        ; バッファ全体をレビュー
+             ;; --- プロンプト・挿入 ---
+             ("C-c J p" . copilot-chat-custom-prompt-selection)    ; カスタムプロンプト（リージョン付）
+             ("C-c J P" . copilot-chat-custom-prompt-mini-buffer)  ; ミニバッファから質問
+             ("C-c J i" . copilot-chat-ask-and-insert)             ; 回答をカーソル位置に挿入
+             ("C-c J s" . copilot-chat-send-to-buffer)            ; コードブロックをバッファに送信
+             ("C-c J w" . copilot-chat-copy-code-at-point)        ; コードブロックをコピー
+             ;; --- コンテキスト管理 ---
+             ("C-c J a" . copilot-chat-add-current-buffer)         ; バッファをコンテキストに追加
+             ("C-c J A" . copilot-chat-add-workspace)              ; ワークスペース全体を追加
+             ("C-c J x" . copilot-chat-del-current-buffer)         ; バッファをコンテキストから除去
+             ("C-c J l" . copilot-chat-list)                       ; コンテキスト一覧
+             ;; --- その他 ---
+             ("C-c J g" . copilot-chat-insert-commit-message)      ; コミットメッセージ生成
+             ("C-c J m" . copilot-chat-set-model)                  ; モデル切り替え
+             ("C-c J c" . copilot-chat-cancel)                     ; 応答を中断
+             ("C-c J q" . copilot-chat-reset))                     ; チャットリセット
+      :init
+      ;; 遅延ロードを保ち、子メニューも初回表示から日本語にする。
+      (with-eval-after-load 'copilot-chat-transient
+        (dolist (entry
+                 `(((0 0) . "操作")
+                   ((0 1) . "会話")
+                   ((0 2) . "質問")
+                   ((0 3) . "コード")
+                   ((0 4) . "補助")
+                   ("d" . "開く")
+                   ("h" . "隠す")
+                   ("x" . "リセット")
+                   ("g" . ,(my/key-guide-description 'copilot-chat-switch-to-buffer))
+                   ("q" . "戻る")
+                   ("M" . "モデル選択")
+                   ("C" . "コミット用")
+                   ("S" . ,(my/key-guide-description 'copilot-chat-save))
+                   ("L" . ,(my/key-guide-description 'copilot-chat-load))
+                   ("k" . ,(my/key-guide-description 'copilot-chat-kill-instance))
+                   ("p" . "選択に質問")
+                   ("i" . "回答を挿入")
+                   ("m" . "コミット文")
+                   ("y" . "コード挿入")
+                   ("s" . "コード送信")
+                   ("b" . ,(my/key-guide-description 'copilot-chat-transient-buffers))
+                   ("c" . ,(my/key-guide-description 'copilot-chat-transient-code))))
+          (transient-suffix-put 'copilot-chat-transient (car entry) :description (cdr entry)))
+        (dolist (entry
+                 `(((0 0) . "質問に添える資料")
+                   ("a" . ,(my/key-guide-description 'copilot-chat-add-buffers))
+                   ("A" . ,(my/key-guide-description 'copilot-chat-add-buffers-in-current-window))
+                   ("d" . ,(my/key-guide-description 'copilot-chat-del-buffers))
+                   ("D" . ,(my/key-guide-description 'copilot-chat-list-clear-buffers))
+                   ("f" . ,(my/key-guide-description 'copilot-chat-add-files-under-dir))
+                   ("l" . "資料の一覧")
+                   ("c" . ,(my/key-guide-description 'copilot-chat-list-clear-buffers))
+                   ("q" . "戻る")))
+          (transient-suffix-put 'copilot-chat-transient-buffers (car entry) :description (cdr entry)))
+        (dolist (entry
+                 `(((0 0) . "コード操作")
+                   ("e" . ,(my/key-guide-description 'copilot-chat-explain))
+                   ("E" . ,(my/key-guide-description 'copilot-chat-explain-symbol-at-line))
+                   ("r" . ,(my/key-guide-description 'copilot-chat-review))
+                   ("d" . ,(my/key-guide-description 'copilot-chat-doc))
+                   ("f" . ,(my/key-guide-description 'copilot-chat-fix))
+                   ("o" . ,(my/key-guide-description 'copilot-chat-optimize))
+                   ("t" . ,(my/key-guide-description 'copilot-chat-test))
+                   ("F" . ,(my/key-guide-description 'copilot-chat-explain-defun))
+                   ("c" . ,(my/key-guide-description 'copilot-chat-custom-prompt-function))
+                   ("R" . ,(my/key-guide-description 'copilot-chat-review-whole-buffer))
+                   ("q" . "戻る")))
+          (transient-suffix-put 'copilot-chat-transient-code (car entry) :description (cdr entry))))
+      :custom
+      (copilot-chat-default-save-dir (my-set-history "copilot-chat/"))
+      (copilot-chat-token-cache (my-set-cache "copilot-chat/token"))
+      (copilot-chat-models-cache-file (my-set-cache "copilot-chat/models.json"))
+      ;; モデルはサーバー側デフォルトに委ねる（C-c J m で切り替え可能）
+      (copilot-chat-frontend 'org)                                 ; org-mode フロントエンド
+      ;; org フロントエンド用システムプロンプト（日本語回答指示を末尾に追加）
+      (copilot-chat-org-prompt
+       "The user works in an IDE called Emacs which has an org major mode for keeping notes, authoring documents, computational notebooks, literate programming, maintaining to-do lists, planning projects, and more — in a fast and effective plain text system.
 
 Use only Emacs org-mode formatting in your answers.
 When using heading to structure your answer, please start at level 3 (i.e with 3 stars or more)
@@ -420,11 +418,11 @@ Avoid wrapping the whole response in the block code.
 Don't forget the most important rule when you are formatting your response: use emacs org-mode syntax only.
 
 Always respond in Japanese.")
-    :config
-    ;; キーだけに依存する説明はグループ名に限定する。
-    (with-eval-after-load 'which-key
-      (which-key-add-key-based-replacements
-        "C-c J" "Copilot チャット"))))
+      :config
+      ;; キーだけに依存する説明はグループ名に限定する。
+      (with-eval-after-load 'which-key
+        (which-key-add-key-based-replacements
+          "C-c J" "Copilot チャット")))))
 
 (provide '35-copilot)
 ;;; 35-copilot.el ends here
