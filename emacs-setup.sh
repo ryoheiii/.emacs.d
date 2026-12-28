@@ -1022,6 +1022,14 @@ download_emacs_tarball() {
     exit 1
 }
 
+# 別のソースツリーで make uninstall を実行しない。切れたリンクも残す。
+require_unlinked_emacs_source() {
+    if [ -L "$EMACS_SRC_DIR" ]; then
+        echo "Error: $EMACS_SRC_DIR が symlink のため操作を中止します。" >&2
+        exit 1
+    fi
+}
+
 ##### Emacs インストール #####
 # 参考: https://myemacs.readthedocs.io/ja/latest/build.html
 install_emacs() {
@@ -1034,6 +1042,7 @@ install_emacs() {
     # ダウンロードや展開より前に検証する。後段で弾くと、ソースツリーが残った状態で
     # 失敗し、次回の正しい install まで拒否されてしまう。
     validate_gui_toolkit "$GUI"
+    require_unlinked_emacs_source
     [ -d "$EMACS_SRC_DIR" ] && { echo "ソースツリーが残っています。先に $0 --uninstall を実行してください。" >&2; exit 1; }
 
     # 空の並列数で make -j を実行すると、同時ジョブ数が無制限になる。
@@ -1164,6 +1173,7 @@ uninstall_fallback_cleanup() {
 }
 
 uninstall_emacs() {
+    require_unlinked_emacs_source
     echo "Uninstalling Emacs..."
     [ ! -d "$EMACS_SRC_DIR" ] && { echo "No Emacs installation found."; exit 0; }
     if [ -f "$EMACS_SRC_DIR/.build-only" ]; then
