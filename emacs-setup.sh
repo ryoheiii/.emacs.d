@@ -360,13 +360,17 @@ setup_node_fnm() {
     # fnm インストール
     if ! command -v fnm &>/dev/null && [ ! -x "$FNM_DIR/fnm" ]; then
         # fnm 本体が無くても以前の node-versions や設定が残っていることがある。
-        local new_dir=no
+        local new_dir=no installer
         if [ ! -e "$FNM_DIR" ] && [ ! -L "$FNM_DIR" ]; then
             new_dir=yes
         fi
         echo "Installing fnm to $FNM_DIR ..."
-        curl -fsSL https://fnm.vercel.app/install | bash -s -- \
-            --install-dir "$FNM_DIR" --skip-shell
+        # 転送途中のスクリプトを実行しないよう、取得の成功を先に確認する。
+        if ! installer=$(curl -fsSL --connect-timeout 10 --max-time 60 https://fnm.vercel.app/install); then
+            echo "Error: fnm インストーラーの取得に失敗しました。" >&2
+            exit 1
+        fi
+        bash -s -- --install-dir "$FNM_DIR" --skip-shell <<< "$installer"
         # インストール成功を検証（実行可能かチェック）
         if [ ! -x "$FNM_DIR/fnm" ]; then
             echo "Error: fnm installation failed." >&2

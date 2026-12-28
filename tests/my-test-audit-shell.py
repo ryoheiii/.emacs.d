@@ -594,6 +594,19 @@ class AuditShellTests(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertNotIn('OK:', r.stdout)
 
+    def test_fnm_does_not_run_partial_installer(self):
+        """転送途中で失敗したインストーラーは、受信済みの行も実行しない。"""
+        (self.bin / 'fnm').unlink()
+        self.env['PATH'] = str(self.bin)
+        (self.bin / 'bash').symlink_to(shutil.which('bash', path=os.defpath))
+        self.stub('curl', """: > "$HOME/fetch-started"
+echo ': > "$HOME/installer-ran"'
+exit 18
+""")
+        self.assertNotEqual(self.setup_cmd('--setup-node').returncode, 0)
+        self.assertTrue((self.home / 'fetch-started').exists())
+        self.assertFalse((self.home / 'installer-ran').exists())
+
     def test_fnm_install_only_takes_ownership_of_new_directory(self):
         """fnm 本体だけが欠落していても既存バージョンを巻き込まない。"""
         # ホストの fnm にも配布元にもアクセスさせず、導入処理だけを模擬する。
