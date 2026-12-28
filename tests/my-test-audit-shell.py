@@ -57,6 +57,28 @@ class AuditShellTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, config.read_text())
 
+    def test_gui_input_method_and_native_warnings(self):
+        """外部 IM がない GUI でも動作し、Emacs の外で出る警告も失敗とする。"""
+        self.unstaged_config()
+        self.stub('emacs', 'echo "${GTK_IM_MODULE:-}" > "$HOME/gui-results.log"\n'
+                  'if [ -n "$DIAGNOSTIC" ]; then echo "$DIAGNOSTIC" >&2; fi\n')
+        cmd = ('make', '--no-print-directory', '-f', str(ROOT / 'Makefile'),
+               'test-gui', 'EMACS=emacs', f'STRAIGHT_DIR={self.root}/straight')
+        self.env.pop('GTK_IM_MODULE', None)
+        self.env['DIAGNOSTIC'] = ''
+        result = self.run_cmd(*cmd, cwd=self.repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'gtk-im-context-simple')
+        self.env['GTK_IM_MODULE'] = 'xim'
+        result = self.run_cmd(*cmd, cwd=self.repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'xim')
+        for diagnostic in ('GLib-GIO-CRITICAL **: test', 'Gtk-WARNING **: test'):
+            self.env['DIAGNOSTIC'] = diagnostic
+            result = self.run_cmd(*cmd, cwd=self.repo)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(diagnostic, result.stderr)
+
     def test_prepare_straight_seeds_only_new_cache(self):
         """空の検証先も配布版を使い、作成済みの lockfile は上書きしない。"""
         target = self.root / 'straight'
