@@ -267,12 +267,21 @@
   (let ((bootstrap-file (my-set-straight "repos/straight.el/bootstrap.el"))
         (bootstrap-version 7))
     (unless (file-exists-p bootstrap-file)
-      (with-current-buffer
-          (url-retrieve-synchronously
-           "https://raw.githubusercontent.com/radian-software/straight.el/develop/install.el"
-           'silent 'inhibit-cookies)
-        (goto-char (point-max))
-        (eval-print-last-sexp)))
+      (let ((response
+             (url-retrieve-synchronously
+              "https://raw.githubusercontent.com/radian-software/straight.el/develop/install.el"
+              'silent 'inhibit-cookies 60)))
+        (unless (buffer-live-p response)
+          (error "straight.el のインストーラーを取得できませんでした"))
+        (unwind-protect
+            (with-current-buffer response
+              ;; HTTP エラー時も本文を含むバッファが返る。
+              (unless (eq (bound-and-true-p url-http-response-status) 200)
+                (error "straight.el の取得に失敗しました (HTTP %s)"
+                       (or (bound-and-true-p url-http-response-status) "不明")))
+              (goto-char (point-max))
+              (eval-print-last-sexp))
+          (kill-buffer response))))
     (load bootstrap-file nil 'nomessage)))
 
 (provide 'early-init)

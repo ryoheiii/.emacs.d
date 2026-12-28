@@ -190,6 +190,30 @@
           (should (zerop (call-process "gzip" nil nil nil "-t" file))))
       (delete-directory root t))))
 
+;;; 初回起動
+(ert-deftest my-test-unit-straight-installer-response ()
+  "初回取得が成功したときだけ評価し、エラー時にも応答バッファを残さない。"
+  :tags '(:unit)
+  (dolist (status '(503 nil 200))
+    (let ((my-straight-dir (my-set-temp "empty-straight/"))
+          response evaluated)
+      (cl-letf (((symbol-function 'url-retrieve-synchronously)
+                 (lambda (&rest _)
+                   (when status
+                     (setq response (generate-new-buffer " *installer*"))
+                     (with-current-buffer response
+                       (setq-local url-http-response-status status))
+                     response)))
+                ((symbol-function 'eval-print-last-sexp)
+                 (lambda ()
+                   (setq evaluated t)
+                   (my-test-unit--write my-straight-dir "repos/straight.el/bootstrap.el" ""))))
+        (if (eq status 200)
+            (load (my-set-emacs "early-init.el") nil t)
+          (should-error (load (my-set-emacs "early-init.el") nil t)))
+        (should (eq evaluated (eq status 200)))
+        (should-not (buffer-live-p response))))))
+
 ;;; load-path キャッシュ
 ;; load-path-filter-cache-directory-files は regexp-opt を呼ぶ。regexp-opt を preload
 ;; するのは X 対応ビルドだけで、端末専用ビルド (CI の Emacs など) では autoload の load が
