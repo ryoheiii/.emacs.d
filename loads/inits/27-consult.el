@@ -97,7 +97,13 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
 ;;; consult-yasnippet - スニペットを補完一覧から選んで挿入
 (use-package consult-yasnippet
   :straight t
+  :functions yas-active-snippets
   :preface
+  (defun my/consult-yasnippet-preview-state (preview)
+    "編集中のフィールドがあるときだけ、プレビューの状態関数を作らない。"
+    ;; プレビューは親のスニペットまで確定する。preview-key だけを無効にしても
+    ;; return 時に選択範囲を削除・再挿入するため、状態関数ごと外す。
+    (unless (yas-active-snippets t) (funcall preview)))
   (defun my/consult-yasnippet-preview (read-template &rest args)
     "候補選択中の挿入・削除で本文が元に戻った場合だけ変更印を戻す。"
     (let* ((buf (current-buffer))
@@ -121,6 +127,7 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
               (set-buffer-modified-p nil)))))))
   :bind ("C-c y" . consult-yasnippet)
   :config
+  (advice-add 'consult-yasnippet--preview :around #'my/consult-yasnippet-preview-state)
   ;; RET での実際の展開は候補選択の後に行われる。
   (advice-add 'consult-yasnippet--read-template :around #'my/consult-yasnippet-preview))
 
