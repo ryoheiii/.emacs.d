@@ -427,13 +427,13 @@ ggtags は `ggtags-process-environment' を展開した環境で `global' を実
 (defun my/gtags--completion-table ()
   "C-t の定義検索 (`-d') と候補を共有する補完テーブルを返す.
 打鍵中に使うため `global' の失敗はエラーにせず候補なしとし、同じテーブルでは
-再試行しない (次の補完で改めて取得する)。"
+再試行しない (次の補完で改めて取得する)。作成元のバッファを閉じた後は検索しない。"
   (let ((buffer (current-buffer))
         failed)
     (completion-table-dynamic
      (lambda (_prefix)
-       (unless failed
-         (with-current-buffer (if (buffer-live-p buffer) buffer (current-buffer))
+       (when (and (not failed) (buffer-live-p buffer))
+         (with-current-buffer buffer
            (condition-case nil
                (my/gtags--candidates "-d")
              ((user-error file-error)

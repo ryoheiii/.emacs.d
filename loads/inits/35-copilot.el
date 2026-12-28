@@ -301,7 +301,9 @@ prog-mode のバッファを開くたびにエラーになる。導入は M-x co
       (display-warning 'copilot-chat "var/cache/copilot-chat/ の権限を確認してください（推奨 0700）。Chat を無効にしました。")
     (use-package copilot-chat
       :no-require t
-      :straight (:host github :repo "chep/copilot-chat.el" :files ("*.el"))
+      ;; 開発用の .dir-locals.el は native-comp で空のバイトコードになる。
+      :straight (:host github :repo "chep/copilot-chat.el"
+                       :files ("*.el" (:exclude ".dir-locals.el")))
       :commands (copilot-chat-display copilot-chat-transient
                  copilot-chat-explain copilot-chat-review
                  copilot-chat-fix copilot-chat-optimize

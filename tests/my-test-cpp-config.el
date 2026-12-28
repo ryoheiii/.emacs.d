@@ -940,6 +940,24 @@ my/irony-maybe-enable がサーバー未導入時のロードを止めるため�
         (my/irony-maybe-enable)
         (should enabled)))))
 
+(ert-deftest my-test-cpp-config-irony-cdb-only-when-enabled ()
+  "Eglot への切り替えで irony を止めるとき、コンパイル設定を再探索しない。"
+  :tags '(:cpp-config)
+  (require 'irony)
+  (require 'irony-cdb)
+  (with-temp-buffer
+    (let* ((calls 0)
+           (irony-cdb-compilation-databases
+            (list (lambda (_) (cl-incf calls) nil))))
+      (cl-letf (((symbol-function 'my/irony-server-available-p) (lambda () t)))
+        (c++-mode))
+      (should irony-mode)
+      (should (= calls 1))
+      (cl-letf (((symbol-function 'eglot-managed-p) (lambda () t)))
+        (my/eglot-cc-suppress-irony))
+      (should-not irony-mode)
+      (should (= calls 1)))))
+
 ;;; フォーカス・タグ検索
 (ert-deftest my-test-cpp-config-focus-change ()
   :tags '(:cpp-config)
@@ -1968,6 +1986,20 @@ TRAMP へ接続させないため `file-remote-p' だけを差し替える。"
     ;; C-t d の候補取得は同じ一覧を使い、global を起動しない。
     (should (eq (my/gtags--candidates "-d") (cddr (car my/gtags--candidates-cache))))
     (should (= (my-test-cpp-config--global-count calls "-c") 1))))
+
+(ert-deftest my-test-cpp-config-gtags-capf-source-lifetime ()
+  "別バッファからの補完でも作成元だけを検索し、閉じた後は検索しない。"
+  :tags '(:cpp-config)
+  (let (table queried)
+    (cl-letf (((symbol-function 'my/gtags--candidates)
+               (lambda (_) (push (current-buffer) queried) '("sample"))))
+      (with-temp-buffer
+        (setq table (my/gtags--completion-table))
+        (with-temp-buffer
+          (should (equal (all-completions "" table) '("sample"))))
+        (should (equal queried (list (current-buffer)))))
+      (should-not (all-completions "" table))
+      (should (= (length queried) 1)))))
 
 (ert-deftest my-test-cpp-config-gtags-capf-delegates ()
   "C-t と別の DB を参照しうる環境と DB が無い場合は ggtags 本来の補完へ任せる."

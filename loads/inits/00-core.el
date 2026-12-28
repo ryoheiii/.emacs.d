@@ -40,6 +40,13 @@
 (defvar my/auto-save-visited-in-progress nil
   "自動保存またはフォーカス喪失による保存中なら non-nil。")
 
+(defun my/auto-save-visited-except (&rest buffers)
+  "既存の自動保存条件に、変換やプレビュー中の BUFFERS を除く条件を加える。"
+  (let ((predicate auto-save-visited-predicate))
+    (lambda ()
+      (and (not (memq (current-buffer) buffers))
+           (or (not (functionp predicate)) (funcall predicate))))))
+
 ;; 明示的な保存をモードラインの点滅で知らせる。
 (defvar-local my/mode-line-flash-timer nil
   "mode-line フラッシュの復元用タイマー。進行中は non-nil。")

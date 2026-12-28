@@ -113,12 +113,9 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
            (indent-line-function #'ignore)
            ;; 一時挿入で文字数上限を超えても、確定するまで自動停止しない。
            (my/flyspell-auto-enabled nil)
-           ;; フォーカス喪失時も、プレビュー中のバッファだけ自動保存から除く。
-           (predicate auto-save-visited-predicate)
-           (auto-save-visited-predicate
-            (lambda ()
-              (and (not (eq (current-buffer) buf))
-                   (or (not (functionp predicate)) (funcall predicate))))))
+           ;; 復旧用ファイルにも訪問先にもプレビューを保存しない。
+           (buffer-auto-save-file-name nil)
+           (auto-save-visited-predicate (my/auto-save-visited-except buf)))
       (unwind-protect
           (apply read-template args)
         (when (and before (buffer-live-p buf))

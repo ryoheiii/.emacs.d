@@ -129,7 +129,8 @@
   ;; フックなどが加えた一時的な変更だけを成功・失敗ともに取り消す。
   (save-excursion
     (save-restriction
-      (let ((changes (prepare-change-group)))
+      (let ((changes (prepare-change-group))
+            (buffer-auto-save-file-name nil))
         (unwind-protect
             (progn
               (activate-change-group changes)
@@ -139,11 +140,13 @@
 
 (defun my/markdown-export-pandoc (output)
   "原稿の表示範囲を保ち、変換に成功したときだけ OUTPUT を更新する。"
-  (let ((source (current-buffer))
-        (html (find-file-noselect output)))
-    ;; 変換に失敗した場合、部分出力を自動保存の対象にしない。
+  (let* ((source (current-buffer))
+         (html (find-file-noselect output))
+         ;; 変換中にフォーカスを失っても、原稿の一時編集や部分出力を保存しない。
+         (auto-save-visited-predicate (my/auto-save-visited-except source html)))
     (with-current-buffer html
-      (let ((buffer-read-only buffer-read-only))
+      (let ((buffer-read-only buffer-read-only)
+            (buffer-auto-save-file-name nil))
         (atomic-change-group
           (with-current-buffer source
             (my/markdown-render-html html))

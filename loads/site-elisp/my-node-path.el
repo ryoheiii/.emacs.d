@@ -61,7 +61,9 @@ NVM-DIR は nvm のルート。DEPTH はループ防止用（最大 10）.
       (dolist (name names)
         (when (and (or (equal version name) (string-prefix-p (concat version ".") name))
                    (or (not latest) (string-version-lessp latest name))
-                   (file-directory-p (file-name-concat dir name "bin")))
+                   ;; 導入途中で bin だけがあっても、動く版を隠さない。
+                   (let ((exec-path (list (file-name-concat dir name "bin"))))
+                     (executable-find "node")))
           (setq latest name)))
       (when latest (file-name-concat dir latest "bin")))))
 
