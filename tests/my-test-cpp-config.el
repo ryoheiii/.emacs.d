@@ -1987,6 +1987,20 @@ TRAMP へ接続させないため `file-remote-p' だけを差し替える。"
     (should (eq (my/gtags--candidates "-d") (cddr (car my/gtags--candidates-cache))))
     (should (= (my-test-cpp-config--global-count calls "-c") 1))))
 
+(ert-deftest my-test-cpp-config-gtags-capf-source-lifetime ()
+  "別バッファからの補完でも作成元だけを検索し、閉じた後は検索しない。"
+  :tags '(:cpp-config)
+  (let (table queried)
+    (cl-letf (((symbol-function 'my/gtags--candidates)
+               (lambda (_) (push (current-buffer) queried) '("sample"))))
+      (with-temp-buffer
+        (setq table (my/gtags--completion-table))
+        (with-temp-buffer
+          (should (equal (all-completions "" table) '("sample"))))
+        (should (equal queried (list (current-buffer)))))
+      (should-not (all-completions "" table))
+      (should (= (length queried) 1)))))
+
 (ert-deftest my-test-cpp-config-gtags-capf-delegates ()
   "C-t と別の DB を参照しうる環境と DB が無い場合は ggtags 本来の補完へ任せる."
   :tags '(:cpp-config)
