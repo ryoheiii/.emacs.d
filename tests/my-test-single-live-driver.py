@@ -136,6 +136,8 @@ class DriverLifecycleTests(unittest.TestCase):
                   + ("time.sleep(300)\n" if parent_exit is None else f"sys.exit({parent_exit})\n"))
 
         def launch(_command, **kwargs):
+            if driver is SINGLE:
+                self.make_tmp = Path(tempfile.mkdtemp(dir=kwargs["env"]["TMPDIR"]))
             process = real_popen([sys.executable, "-u", "-c", source, str(ready)], **kwargs)
             processes.append(process)
             deadline = monotonic() + 5
@@ -151,6 +153,7 @@ class DriverLifecycleTests(unittest.TestCase):
         namespace = driver["main"].__globals__
         with contextlib.ExitStack() as stack:
             if driver is SINGLE:
+                stack.enter_context(mock.patch.dict(os.environ, TMPDIR=str(self.root)))
                 stack.enter_context(mock.patch.object(sys, "argv", self.single_argv(output)))
             else:
                 output.mkdir()
@@ -240,6 +243,8 @@ class DriverLifecycleTests(unittest.TestCase):
                     SINGLE["main"]()
             self.assertNotEqual(error.exception.code, 0)
             self.assert_stopped(processes, children)
+            self.assertFalse(self.make_tmp.exists())
+            self.assertEqual(output.stat().st_mode & 0o077, 0)
             result = json.loads((output / "c-mode.json").read_text())
             self.assertTrue(result["outer_timeout"])
             self.assertFalse(result["valid_performance_measurement"])

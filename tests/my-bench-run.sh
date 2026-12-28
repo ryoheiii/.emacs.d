@@ -60,12 +60,12 @@ for output in "$OUT_DIR" "$OUT_DIR/raw"; do
   esac
 done
 
-mkdir -p "$OUT_DIR/raw"
+(umask 077; mkdir -p "$OUT_DIR/raw")
 
 #### ベンチルートの構築（試行間で使い回す。eln-cache を温存するため永続にする） ####
 setup_bench_root() {
   rm -rf "$BENCH_ROOT"
-  mkdir -p "$BENCH_ROOT/xdg-cache"
+  (umask 077; mkdir -p "$BENCH_ROOT/xdg-cache")
 
   if [ "$MODE" = bare ]; then
     return 0

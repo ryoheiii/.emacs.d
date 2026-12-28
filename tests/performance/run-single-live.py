@@ -10,6 +10,7 @@ import re
 import resource
 import selectors
 import subprocess
+import tempfile
 import time
 
 from process_cleanup import ChildProcessScope, process_cleanup_available
@@ -71,7 +72,7 @@ def main():
     output = output.resolve()
     if output == work or work in output.parents:
         parser.error("生成物の --output-dir は作業ツリー外にしてください")
-    output.mkdir(parents=True)
+    output.mkdir(mode=0o700, parents=True)
     modes = ("c-mode", "c-ts-mode") if args.mode == "both" else (args.mode,)
     results = []
 
@@ -101,10 +102,12 @@ def main():
         pending = ""
         starts, metrics = {}, {}
         timed_out = False
-        with log.open("wb") as raw, ChildProcessScope() as scope:
+        # make の終了トラップが動かない強制終了時も、子孫を止めてから回収する。
+        with log.open("wb") as raw, tempfile.TemporaryDirectory() as tmp, ChildProcessScope() as scope:
+            env["TMPDIR"] = tmp
             process = scope.start(command, cwd=work, env=env, stdout=subprocess.PIPE,
-                                       stderr=subprocess.STDOUT, start_new_session=True,
-                                       preexec_fn=limits)
+                                  stderr=subprocess.STDOUT, start_new_session=True,
+                                  preexec_fn=limits)
             try:
                 with selectors.DefaultSelector() as selector:
                     selector.register(process.stdout, selectors.EVENT_READ)
