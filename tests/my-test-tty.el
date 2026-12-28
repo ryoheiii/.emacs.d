@@ -43,7 +43,7 @@ corfu-popupinfo は tty 子フレームで有効にするため対象外とす�
 ;;; xclip の遅延ロード
 (ert-deftest my-test-tty-xclip-deferred ()
   :tags '(:tty)
-  ;; 条件が成立する環境でも :defer 0.5 の idle timer 前は未ロードが正しい。
+  ;; 条件が成立する環境でも 0.5 秒の idle timer 前は未ロードが正しい。
   ;; 条件一致だけを根拠に、ロード済みであることを期待してはならない。
   (should-not (featurep 'xclip)))
 

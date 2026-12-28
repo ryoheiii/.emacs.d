@@ -22,6 +22,7 @@
 ;;; 意図しない即時ロードの検知
 (defconst my-test-packages--deferred-features
   '(irony
+    mozc
     ediff
     ispell
     yasnippet
@@ -50,6 +51,25 @@
   :tags '(:invariant)
   (dolist (feature my-test-packages--deferred-features)
     (should-not (featurep feature))))
+
+(ert-deftest my-test-packages-mozc-input-method ()
+  "本体のロード前から日本語入力を切り替えられる。"
+  :tags '(:invariant)
+  (unless IS-WINDOWS
+    (should (assoc "japanese-mozc" input-method-alist))
+    (should (commandp 'mozc-mode))))
+
+(ert-deftest my-test-packages-prescient-first-sort ()
+  "アイドル待ちを挟まなくても、初回の整列で保存済み履歴を使う。"
+  :tags '(:invariant)
+  (should-not prescient--cache-loaded)
+  (let ((prescient--cache-loaded nil)
+        (prescient--history (make-hash-table :test 'equal)))
+    (cl-letf (((symbol-function 'prescient--load-save-file)
+               (lambda () (puthash "previous" 0 prescient--history))))
+      (should (equal (prescient-sort (list "new" "previous"))
+                     '("previous" "new")))
+      (should prescient--cache-loaded))))
 
 ;;; ts モードのフック登録
 ;; c-ts-mode / c++-ts-mode は derived-mode-p 上は c-mode / c++-mode の派生だが、
