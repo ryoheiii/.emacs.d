@@ -1266,11 +1266,29 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
     (should (file-directory-p copilot-install-dir))
     (should-not (file-exists-p (my-set-emacs ".cache")))))
 
+(ert-deftest my-test-audit-command-settings ()
+  "コマンドの利用設定も個人設定に保存し、Git 管理下の init.el を変更しない。"
+  :tags '(:audit)
+  (let ((user-init-file (my-set-temp "init.el"))
+        (custom-file (my-set-temp "preferences.el")))
+    (disable-command 'ignore)
+    (enable-command 'ignore)
+    (should-not (file-exists-p user-init-file))
+    (should (file-exists-p custom-file))
+    (unless IS-WINDOWS (should (= (file-modes custom-file) #o600)))))
+
 (ert-deftest my-test-audit-deferred-storage-locations ()
   "ライブラリを実ロードしても、保存先が既定の場所へ戻らない。"
   :tags '(:audit)
-  (dolist (library '(project url-cache transient)) (require library))
+  (dolist (library '(project url-cache transient eww ielm pandoc-mode org-id recentf))
+    (require library))
+  (should (recentf-include-p (my-set-temp "recentf-test/main.txt")))
+  (should-not (recentf-include-p recentf-save-file))
   (dolist (entry '((project-list-file . "var/state/projects.eld")
+                   (eww-bookmarks-directory . "var/state/")
+                   (ielm-history-file-name . "var/state/ielm-history.eld")
+                   (org-id-locations-file . "var/state/.org-id-locations")
+                   (pandoc-data-dir . "var/state/pandoc-mode/")
                    (url-cache-directory . "var/cache/url/")
                    (transient-values-file . "var/state/transient/values.el")
                    (transient-levels-file . "var/state/transient/levels.el")))
@@ -1283,7 +1301,9 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
                      (copilot-chat-token-cache . "var/cache/copilot-chat/token")
                      (copilot-chat-models-cache-file . "var/cache/copilot-chat/models.json")))
       (should (equal (symbol-value (car entry)) (my-set-emacs (cdr entry)))))
-    (should (file-directory-p (my-set-cache "copilot-chat/")))))
+    (let ((dir (my-set-cache "copilot-chat/")))
+      (should (file-directory-p dir))
+      (unless IS-WINDOWS (should (= (file-modes dir) #o700))))))
 
 (ert-deftest my-test-audit-native-cache-location ()
   "同期・非同期コンパイルの実生成物が、ともに var/cache に収まる。"

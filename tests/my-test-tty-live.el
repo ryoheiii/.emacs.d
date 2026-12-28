@@ -864,6 +864,11 @@ completing-read、Vertico、Consult、xref 履歴は実際の実装を使う。"
           (corfu-quit)
           (kill-buffer doc-buffer))))))
 
+(ert-deftest my-test-tty-live-org-cache ()
+  :tags '(:tty-live)
+  (require 'org-persist)
+  (should (equal org-persist-directory (my-set-cache "org-persist/"))))
+
 (ert-deftest my-test-tty-live-persistent-undo ()
   :tags '(:tty-live)
   ;; fixture の HOME 自体が /tmp にあるため、この検査中だけ一時パス除外を外す。

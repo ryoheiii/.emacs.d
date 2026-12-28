@@ -47,6 +47,9 @@
                    ("var/packages/eln-cache" . "var/cache/eln-cache")
                    ("projects.eld" . "var/state/projects.eld")
                    ("projects" . "var/state/projects")
+                   ("ielm-history.eld" . "var/state/ielm-history.eld")
+                   ("eww-bookmarks" . "var/state/eww-bookmarks")
+                   ("org-persist" . "var/cache/org-persist")
                    ("transient" . "var/state/transient")
                    ("url" . "var/state/url")
                    ("var/state/url/cache" . "var/cache/url")
@@ -64,6 +67,11 @@
         (when (my/runtime--linked-parent-p root (cdr entry))
           (error "保存先の移行: 親のリンクを確認してください: %s → %s"
                  source destination))
+        ;; 一括 rename で履歴内の相対リンクの参照先が変わるのを防ぐ。
+        (when (and (string-prefix-p "var/state" (cdr entry))
+                   (not (file-symlink-p source)) (file-directory-p source)
+                   (seq-some #'file-symlink-p (directory-files-recursively source "" t)))
+          (error "保存先の移行: 履歴内のリンクを確認してください: %s" source))
         (my/runtime--move source destination))))
   ;; 不明なキャッシュや、利用者が張ったリンクは残す。
   (let ((old-cache (expand-file-name ".cache" root)))
