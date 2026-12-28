@@ -11,6 +11,47 @@
 (require 'ert)
 (require 'cl-lib)
 
+(ert-deftest my-test-deferred-org-links ()
+  "通常の編集とリンク保存では外部ビューアを読み込まず、リンクは初回から使える。"
+  :tags '(:deferred)
+  (with-temp-buffer
+    (org-mode)
+    (dolist (type '("docview" "gnus" "eww"))
+      (erase-buffer)
+      (insert "[[" type ":test]]")
+      (goto-char (point-min))
+      (should (equal (org-element-property :type (org-element-context)) type))
+      (should (functionp (org-link-get-parameter type :follow)))
+      (when-let* ((store (org-link-get-parameter type :store)))
+        (should-not (funcall store))))
+    (dolist (feature '(ol-docview ol-gnus ol-eww))
+      (should-not (featurep feature)))
+    (should (string-match-p "test.pdf.*>PDF</a>"
+                            (funcall (org-link-get-parameter "docview" :export)
+                                     "test.pdf::1" "PDF" 'html nil)))
+    (require 'eww)
+    (eww-mode)
+    (should (eq (key-binding (kbd "C-c C-x M-w")) #'org-eww-copy-for-org-mode))
+    (should (functionp (org-link-get-parameter "eww" :store)))))
+
+(ert-deftest my-test-deferred-markdown-pandoc ()
+  "編集時に版を調べず、Pandoc 変換を繰り返しても調べるのは初回だけ。"
+  :tags '(:deferred)
+  (require 'my-markdown)
+  (let ((my-markdown-pandoc-command nil) (calls 0))
+    (cl-letf (((symbol-function 'my-get-pandoc-version)
+               (lambda () (cl-incf calls) 3)))
+      (with-temp-buffer
+        (markdown-mode)
+        (should (zerop calls))
+        (dotimes (_ 2)
+          (should (member "--embed-resources"
+                          (my/markdown-quote-pandoc-args (lambda () markdown-command)))))
+        (should (= calls 1)))))
+  ;; 計測用の関数を元に戻してから、単体再読み込み時の既定値も確認する。
+  (load "my-markdown" nil t)
+  (should (eq markdown-command my/markdown-default-command)))
+
 ;;; 補完の起動待ち
 (ert-deftest my-test-deferred-corfu-auto-settings ()
   "Corfu の自動補完設定をフックで上書きせず、補完スタイルだけをローカルにする。"

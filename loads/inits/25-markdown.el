@@ -7,7 +7,7 @@
 
 ;; 遅延ロード先とプラットフォーム固有定義をコンパイラへ伝える。
 (declare-function my-markdown-load-css "my-markdown")
-(declare-function my-markdown-pandoc-command "my-markdown")
+(defvar my/markdown-default-command)
 (declare-function my/markdown-quote-pandoc-args "my-markdown")
 
 ;;; markdown-mode - 編集、表示、HTML 出力
@@ -37,8 +37,7 @@
               ("C-c TAB"   . my-markdown-insert-tab))         ; C-c TAB で 4 スペースを挿入
   :config
   (require 'my-markdown)
-  ;; Pandoc コマンドと CSS を遅延設定（markdown-mode ロード時に初めて構築）
-  (setq markdown-command (my-markdown-pandoc-command))
+  (setq markdown-command my/markdown-default-command)
   (unless (advice-member-p #'my/markdown-quote-pandoc-args 'markdown)
     (advice-add 'markdown :around #'my/markdown-quote-pandoc-args))
   (setq markdown-xhtml-header-content

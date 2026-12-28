@@ -44,6 +44,9 @@
       (when (looking-at "pandoc[ \t]+\\([0-9]+\\)\\.[0-9]+")
         (string-to-number (match-string 1))))))
 
+(defvar my/markdown-default-command (list "pandoc")
+  "初回変換時に引数を補う既定値。利用者のコマンドとは eq で区別する。")
+
 (defvar my-markdown-pandoc-command nil
   "Pandoc のコマンドと引数のリスト。初回参照時に遅延構築される。")
 
@@ -69,12 +72,14 @@
 (defvar my/preserve-trailing-whitespace)
 
 (defun my/markdown-quote-pandoc-args (original &rest args)
-  "ファイル名を渡す設定で Pandoc がシェル経由になる場合だけ引数を引用する。"
-  (if (and markdown-command-needs-filename
-           (consp markdown-command)
-           (eq markdown-command my-markdown-pandoc-command))
-      (let ((markdown-command (mapconcat #'shell-quote-argument markdown-command " ")))
-        (apply original args))
+  "既定の Pandoc 引数を変換時に解決し、シェル経由の場合だけ引用する。"
+  (let ((markdown-command (if (eq markdown-command my/markdown-default-command)
+                              (my-markdown-pandoc-command)
+                            markdown-command)))
+    (when (and markdown-command-needs-filename
+               (consp markdown-command)
+               (eq markdown-command my-markdown-pandoc-command))
+      (setq markdown-command (mapconcat #'shell-quote-argument markdown-command " ")))
     (apply original args)))
 
 (defun my/markdown-run-mdh (mdh source output log-buffer)

@@ -14,6 +14,10 @@
 
 (use-package org
   :straight nil
+  :functions (org-link-set-parameters
+              org-docview-open org-docview-export org-docview-store-link
+              org-gnus-open org-gnus-store-link org-eww-open
+              my/org-docview-store-link my/org-gnus-store-link)
   :hook ((org-mode . visual-line-mode)   ; 表示上の折り返し（改行文字は挿入しない）
          (org-mode . my/org-mode-setup))
   :defer t
@@ -31,7 +35,36 @@
   (org-cycle-separator-lines 2)          ; 見出し前に空行が 2 行以上あれば、折りたたみ時も 1 行残す
   (org-ellipsis " ▼")                   ; 折りたたみ表示の記号変更
   (org-todo-keywords
-   '((sequence "TODO(t)" "IN-PROGRESS(i)" "WAITING(w)" "|" "DONE(d)" "CANCELLED(c)"))))
+   '((sequence "TODO(t)" "IN-PROGRESS(i)" "WAITING(w)" "|" "DONE(d)" "CANCELLED(c)")))
+  :config
+  ;; リンクの構文は最初から登録し、重い閲覧機能は利用時に読む。
+  ;; org-store-link は全種類の :store を呼ぶので対象モードだけ本体に渡す。
+  (when (memq 'ol-docview org-modules)
+    (setq org-modules (remq 'ol-docview org-modules))
+    (autoload 'org-docview-open "ol-docview")
+    (autoload 'org-docview-export "ol-docview")
+    (defun my/org-docview-store-link (&optional arg)
+      (when (eq major-mode 'doc-view-mode)
+        (require 'ol-docview)
+        (org-docview-store-link arg)))
+    (org-link-set-parameters "docview" :follow #'org-docview-open
+                             :export #'org-docview-export :store #'my/org-docview-store-link))
+  (when (memq 'ol-gnus org-modules)
+    (setq org-modules (remq 'ol-gnus org-modules))
+    (autoload 'org-gnus-open "ol-gnus")
+    (defun my/org-gnus-store-link (&optional arg)
+      (when (memq major-mode '(gnus-group-mode gnus-summary-mode gnus-article-mode message-mode))
+        (require 'ol-gnus)
+        (org-gnus-store-link arg)))
+    (org-link-set-parameters "gnus" :follow #'org-gnus-open :store #'my/org-gnus-store-link))
+  (when (memq 'ol-eww org-modules)
+    (setq org-modules (remq 'ol-eww org-modules))
+    (autoload 'org-eww-open "ol-eww")
+    (org-link-set-parameters "eww" :follow #'org-eww-open)
+    ;; EWW から開いた場合もリンク保存とコピー用キーを登録する。
+    (if (featurep 'eww)
+        (require 'ol-eww)
+      (add-hook 'eww-mode-hook (lambda () (require 'ol-eww))))))
 
 (provide '24-org)
 ;;; 24-org.el ends here
