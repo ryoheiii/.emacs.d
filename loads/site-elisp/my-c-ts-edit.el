@@ -36,7 +36,7 @@
 
 (defun my/c-ts-hungry-delete-backward (&optional arg)
   "直前の空白をまとめて削除する（cc-mode の hungry delete 相当）.
-改行も対象にする点まで `c-hungry-delete-backwards' に合わせる。
+改行とその直前の行継続記号も `c-hungry-delete-backwards' と同様に削除する。
 リージョン選択中は選択範囲を消す。ARG 付きとコメント・文字列の中では
 cc-mode の `c-backspace-function' と同じ通常削除へ戻す（kill-ring は使わない）。"
   (interactive "P")
@@ -44,8 +44,16 @@ cc-mode の `c-backspace-function' と同じ通常削除へ戻す（kill-ring �
    ((use-region-p) (delete-region (region-beginning) (region-end)))
    ((or arg (my/c-ts-in-literal-p))
     (backward-delete-char-untabify (prefix-numeric-value arg)))
-   (t (let ((backward-delete-char-untabify-method 'all))
-        (backward-delete-char-untabify 1)))))
+   (t
+    (let* ((end (point))
+           (start (save-excursion
+                    ;; 改行をまたいだときだけ行継続記号も空白として扱う。
+                    (while (and (< (skip-chars-backward " \t\n\r") 0)
+                                (eolp) (eq (char-before) ?\\))
+                      (backward-char))
+                    (constrain-to-field nil end)))
+           (backward-delete-char-untabify-method nil))
+      (backward-delete-char-untabify (max 1 (- end start)))))))
 
 ;;; 自動改行の条件
 ;; electric-layout は挿入位置の文脈を見ないため、規則側で判定する。
