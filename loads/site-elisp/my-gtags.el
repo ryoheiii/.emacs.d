@@ -245,9 +245,12 @@ ALIST は xref の表示設定。複数件は Consult のプレビューを使�
   "現在のバッファが eglot 管理下なら non-nil を返す."
   (and (fboundp 'eglot-managed-p) (eglot-managed-p)))
 
-(defun my/gtags--find-via-global (flag input)
-  "GNU Global の FLAG で INPUT を検索して結果を表示する."
-  (let ((xrefs (my/gtags--run flag input)))
+(defun my/gtags--find-via-global (flag input &optional lsp-error)
+  "GNU Global の FLAG で INPUT を検索して結果を表示する。
+検索自体が失敗したときは、元の LSP-ERROR があればそちらを伝える。"
+  (let ((xrefs (condition-case err
+                   (my/gtags--run flag input)
+                 ((user-error file-error) (signal (or lsp-error err))))))
     (if xrefs
         (let ((xref-show-xrefs-function #'my/gtags--show))
           (xref-show-xrefs (lambda () xrefs) nil))
@@ -476,12 +479,12 @@ PROMPT が non-nil なら GNU Global を使う。"
     (if (and lsp-p (equal input default))
         (let ((xref-show-definitions-function #'my/gtags--show)
               (xref-show-xrefs-function #'my/gtags--show))
-          (condition-case nil
+          (condition-case err
               (if (equal flag "-d")
                   (xref-find-definitions input)
                 (let ((my/gtags--reference-name input))
                   (xref-find-references input)))
-            (user-error (my/gtags--find-via-global flag input))))
+            ((user-error jsonrpc-error) (my/gtags--find-via-global flag input err))))
       (my/gtags--find-via-global flag input))))
 
 (defun my/gtags-find-definition (&optional prompt)

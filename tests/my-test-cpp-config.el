@@ -980,9 +980,10 @@ Global、xref、候補取得、補完入力の呼び出しをそれぞれ *-call
                           (push (list prompt collection predicate require-match
                                       initial history default) read-calls)
                           (or initial default "")))
-                       ((symbol-function 'my/gtags--find-via-global)
+                       ((symbol-function 'my/gtags--run)
                         (lambda (flag symbol)
-                          (push (list flag symbol) global-calls)))
+                          (push (list flag symbol) global-calls)
+                          nil))
                        ((symbol-function 'xref-find-definitions)
                         (lambda (identifier)
                           (push identifier xref-def-calls)))
@@ -1157,6 +1158,31 @@ Global、xref、候補取得、補完入力の呼び出しをそれぞれ *-call
       (my/gtags-find-definition)
       (should (equal global-calls '(("-d" "sample")))))))
 
+(ert-deftest my-test-cpp-config-gtags-lsp-fallback-on-jsonrpc-error ()
+  "clangd の要求失敗時は Global を使い、C-g はそのまま伝える。"
+  :tags '(:cpp-config)
+  (require 'jsonrpc)
+  (my-test-cpp-config--with-gtags-stubs t
+    (cl-letf (((symbol-function 'xref-find-references)
+               (lambda (_) (funcall (my-test-cpp-config--lsp-error -32801 "Content modified"))))
+              ((symbol-function 'xref-find-definitions)
+               (lambda (_) (signal 'quit nil))))
+      (should (eq (condition-case nil (my/gtags-find-definition) (quit 'cancelled))
+                  'cancelled))
+      (my/gtags-find-references)
+      (should (equal global-calls '(("-r" "sample")))))))
+
+(ert-deftest my-test-cpp-config-gtags-lsp-failure-without-global ()
+  "Global でも検索できなければ元の LSP エラーを残す。"
+  :tags '(:cpp-config)
+  (require 'jsonrpc)
+  (my-test-cpp-config--with-gtags-stubs t
+    (dolist (failure '((user-error "定義なし")
+                       (jsonrpc-error "clangd" (jsonrpc-error-code . -32801))))
+      (cl-letf (((symbol-function 'xref-find-definitions) (lambda (_) (signal failure)))
+                ((symbol-function 'my/gtags--run) (lambda (&rest _) (user-error "Global なし"))))
+        (should (equal (should-error (my/gtags-find-definition)) failure))))))
+
 (ert-deftest my-test-cpp-config-gtags-prefix-forces-global ()
   "C-u 付きは入力を変えなくても LSP 管理下で Global を使う."
   :tags '(:cpp-config)
@@ -1254,7 +1280,7 @@ Global、xref、候補取得、補完入力の呼び出しをそれぞれ *-call
     (cl-letf (((symbol-function 'my/gtags--candidates)
                (lambda (_flag) (user-error "GTAGS の読み取りに失敗")))
               ((symbol-function 'completing-read) (lambda (&rest _) "manual"))
-              ((symbol-function 'my/gtags--find-via-global)
+              ((symbol-function 'my/gtags--run)
                (lambda (flag symbol)
                  (push (list flag symbol) global-calls)
                  (user-error "Global 検索失敗"))))
