@@ -30,6 +30,36 @@
     (should (equal 1 (plist-get (gethash "mozc" straight--recipe-cache) :depth)))
     (should (locate-library "mozc"))))
 
+(ert-deftest my-test-tty-copilot-chat-public-cache ()
+  "他の利用者にも開かれた保存先では Chat の自動ロードも登録しない。"
+  :tags '(:tty)
+  (skip-unless (and (not IS-WINDOWS) (my/copilot-available-p)))
+  (let* ((cache (make-temp-file "my-test-chat-" t))
+         (chat (expand-file-name "copilot-chat" cache)))
+    (unwind-protect
+        (with-temp-buffer
+          (make-directory chat)
+          (set-file-modes chat #o755)
+          (let ((status
+                 (call-process
+                  (expand-file-name invocation-name invocation-directory)
+                  nil (current-buffer) nil "-Q" "--batch"
+                  "--eval" (prin1-to-string
+                            `(setq user-emacs-directory ,user-emacs-directory
+                                   my-cache-dir ,(file-name-as-directory cache)
+                                   my-straight-base-dir-override ,straight-base-dir
+                                   native-comp-jit-compilation nil))
+                  "-l" (my-set-emacs "early-init.el") "-l" (my-set-emacs "init.el")
+                  "--eval" "(unless (and (featurep '35-copilot) (commandp 'copilot-mode)
+                                         (not (commandp 'copilot-chat-display))
+                                         (not (gethash \"copilot-chat\" straight--recipe-cache)))
+                                (kill-emacs 2))")))
+            (ert-info ((buffer-string))
+              (should (eql status 0))
+              (should (search-backward "Chat を無効" nil t))))
+          (should (= (file-modes chat) #o755)))
+      (delete-directory cache t))))
+
 ;;; 端末向け Corfu
 (ert-deftest my-test-tty-corfu-terminal-enabled ()
   :tags '(:tty)
