@@ -41,7 +41,7 @@
   "自動保存またはフォーカス喪失による保存中なら non-nil。")
 
 ;; 明示的な保存をモードラインの点滅で知らせる。
-(defvar my/mode-line-flash-timer nil
+(defvar-local my/mode-line-flash-timer nil
   "mode-line フラッシュの復元用タイマー。進行中は non-nil。")
 (defun my/flash-mode-line-on-save ()
   "保存時に現在のバッファの mode-line を一瞬光らせる。
@@ -53,12 +53,12 @@ idle 自動保存では光らせない。"
     (let ((buffer (current-buffer))
           (cookie (face-remap-add-relative 'mode-line :background "dark green")))
       (setq my/mode-line-flash-timer
-            (run-with-idle-timer 0.1 nil
-                                 (lambda ()
-                                   (when (buffer-live-p buffer)
-                                     (with-current-buffer buffer
-                                       (face-remap-remove-relative cookie)))
-                                   (setq my/mode-line-flash-timer nil)))))))
+            (run-at-time 0.1 nil
+                         (lambda ()
+                           (when (buffer-live-p buffer)
+                             (with-current-buffer buffer
+                               (face-remap-remove-relative cookie)
+                               (setq my/mode-line-flash-timer nil)))))))))
 (add-hook 'after-save-hook #'my/flash-mode-line-on-save)
 
 ;; シェルスクリプト（shebangがあるファイル）の保存時に実行権を付与

@@ -124,6 +124,8 @@ corfu-popupinfo は tty 子フレームで有効にするため対象外とす�
                 (should flash-spec)
                 (should (local-variable-p 'face-remapping-alist))
                 (should (timerp timer))
+                ;; 連続入力で idle にならなくても色を戻す。
+                (should (memq timer timer-list))
                 (cancel-timer timer)
                 ;; 別バッファに移ってから発火しても、保存元の cookie を除去する。
                 (with-temp-buffer (funcall (timer--function timer)))
@@ -146,7 +148,7 @@ corfu-popupinfo は tty 子フレームで有効にするため対象外とす�
         (other (generate-new-buffer " *save-flash-other*"))
         (my/auto-save-visited-in-progress nil)
         (my/mode-line-flash-timer nil)
-        timer other-before)
+        timer other-timer other-before)
     (unwind-protect
         (progn
           (with-current-buffer other
@@ -158,14 +160,24 @@ corfu-popupinfo は tty 子フレームで有効にするため対象外とす�
                             (cdr (assq 'mode-line face-remapping-alist))))
             (setq timer my/mode-line-flash-timer))
           (should (timerp timer))
+          ;; 続けて保存した別のバッファも個別に光らせる。
+          (with-current-buffer other
+            (my/flash-mode-line-on-save)
+            (setq other-timer my/mode-line-flash-timer)
+            (should (timerp other-timer))
+            (should-not (eq timer other-timer)))
           (kill-buffer source)
           (should-not (buffer-live-p source))
           (cancel-timer timer)
           (with-current-buffer other
             (funcall (timer--function timer))
+            (should (eq other-timer my/mode-line-flash-timer))
+            (cancel-timer other-timer)
+            (funcall (timer--function other-timer))
             (should (equal face-remapping-alist other-before)))
           (should-not my/mode-line-flash-timer))
       (when (timerp timer) (cancel-timer timer))
+      (when (timerp other-timer) (cancel-timer other-timer))
       (dolist (buffer (list source other))
         (when (buffer-live-p buffer) (kill-buffer buffer))))))
 
