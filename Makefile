@@ -118,6 +118,12 @@ chmod +x "$$test_root/run-tty-test.sh"
 endef
 
 prepare-straight:
+	@set -eu; lock="$(STRAIGHT_VERSIONS)/default.el"; \
+	if [ ! -e "$(STRAIGHT_REPOS)" ] && [ ! -e "$$lock" ] && [ ! -L "$$lock" ] && \
+	   [ -f loads/straight/versions/default.el ]; then \
+		mkdir -p "$(STRAIGHT_VERSIONS)"; \
+		cp loads/straight/versions/default.el "$$lock"; \
+	fi
 	@mkdir -p "$(STRAIGHT_REPOS)" "$(STRAIGHT_BUILD)" "$(STRAIGHT_VERSIONS)"
 
 # シェルスクリプトは shellcheck、Elisp は byte compile で検査する。

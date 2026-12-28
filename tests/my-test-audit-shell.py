@@ -57,6 +57,17 @@ class AuditShellTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, config.read_text())
 
+    def test_prepare_straight_seeds_only_new_cache(self):
+        """空の検証先も配布版を使い、作成済みの lockfile は上書きしない。"""
+        target = self.root / 'straight'
+        lock = Path('versions/default.el')
+        cmd = ('make', 'prepare-straight', f'STRAIGHT_DIR={target}')
+        self.assertEqual(self.run_cmd(*cmd, cwd=ROOT).returncode, 0)
+        self.assertEqual((target / lock).read_bytes(), (ROOT / 'loads/straight' / lock).read_bytes())
+        (target / lock).write_text('keep')
+        self.assertEqual(self.run_cmd(*cmd, cwd=ROOT).returncode, 0)
+        self.assertEqual((target / lock).read_text(), 'keep')
+
     def test_lsp_reproducer_applies_changes_inside_another_repo(self):
         config = self.unstaged_config()
         outer = self.root / 'output repo'
