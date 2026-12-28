@@ -24,7 +24,12 @@
     :no-require t
     :commands mozc-mode
     :init
-    (setq default-input-method "japanese-mozc")))
+    (setq default-input-method "japanese-mozc")
+    :config
+    ;; Linux の Mozc は初回に mozc/ だけを作り、親がないと入力を開始できない。
+    (when IS-LINUX
+      (require 'xdg)
+      (with-file-modes #o700 (make-directory (xdg-config-home) t)))))
 
 (provide '21-ime)
 ;;; 21-ime.el ends here

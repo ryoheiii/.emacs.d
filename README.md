@@ -158,6 +158,7 @@ GNU Global を使うプロジェクトでは、初回だけ `M-x ggtags-create-t
 
 - Linux では Mozc で入力する。GUI では `変換` で ON、`無変換` で OFF、`半角/全角` でトグル。
   端末にはこれらのキーが届かないため、`M-x toggle-input-method` で切り替えるか、端末側の IME を使う。
+  Mozc の初回読み込み時に `$XDG_CONFIG_HOME`（既定は `~/.config`）がなければ、所有者専用で作成する。
 - Migemo により `C-s` やミニバッファの絞り込みでローマ字のまま日本語を引ける。
 
 ### Markdown / Org
