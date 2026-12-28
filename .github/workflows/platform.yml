@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - '.github/actions/setup-emacs/action.yml'
       - '.github/workflows/platform.yml'
       - 'early-init.el'
       - 'emacs-setup.sh'
@@ -31,7 +32,7 @@ jobs:
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v6.0.2
-      - uses: purcell/setup-emacs@v8.0
+      - uses: ./.github/actions/setup-emacs
         if: runner.os == 'macOS'
         with:
           version: '31.1'

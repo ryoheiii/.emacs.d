@@ -30,7 +30,7 @@ jobs:
         uses: actions/checkout@v6.0.2
 
       - name: Emacs をセットアップ
-        uses: purcell/setup-emacs@v8.0
+        uses: ./.github/actions/setup-emacs
         with:
           version: ${{ matrix.emacs-version }}
 
