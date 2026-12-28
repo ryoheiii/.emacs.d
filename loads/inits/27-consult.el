@@ -10,6 +10,8 @@
 (declare-function consult--grep "consult" (prompt make-builder dir initial))
 (declare-function consult--grep-make-builder "consult" (paths))
 (declare-function consult--ripgrep-make-builder "consult" (paths))
+(defvar my/breadcrumb-auto-enabled)
+(defvar my/copilot-auto-enabled)
 (defvar my/flyspell-auto-enabled)
 (defvar yas-indent-line)
 
@@ -112,6 +114,8 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
            (yas-indent-line 'fixed)
            (indent-line-function #'ignore)
            ;; 一時挿入で文字数上限を超えても、確定するまで自動停止しない。
+           (my/breadcrumb-auto-enabled nil)
+           (my/copilot-auto-enabled nil)
            (my/flyspell-auto-enabled nil)
            ;; 復旧用ファイルにも訪問先にもプレビューを保存しない。
            (buffer-auto-save-file-name nil)

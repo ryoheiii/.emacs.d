@@ -272,6 +272,18 @@
           (should (equal calls (and enable '(1))))
           (should-not warnings))))))
 
+(ert-deftest my-test-completion-stress-snippet-breadcrumb ()
+  "一時表示で上限を超えても関数階層の表示を止めず、確定後は上限を守る。"
+  :tags '(:completion-stress)
+  (with-temp-buffer
+    (let ((my/breadcrumb-max-buffer-size 16))
+      (c-mode)
+      (should breadcrumb-local-mode)
+      (my/consult-yasnippet-preview (lambda () (insert-char ?a 16) (erase-buffer)))
+      (should breadcrumb-local-mode)
+      (insert-char ?a 16)
+      (should-not breadcrumb-local-mode))))
+
 (ert-deftest my-test-completion-stress-copilot-growth-stops-before-reconnect ()
   "自動開始後に上限を越えたら停止し、再接続で本文を切り詰めない。"
   :tags '(:completion-stress)
@@ -300,6 +312,8 @@
               (should (equal (plist-get (plist-get (cdar notifications) :textDocument)
                                          :text)
                              "int value;"))
+              (my/consult-yasnippet-preview (lambda () (insert-char ?a 16) (delete-char -16)))
+              (should copilot-mode)
               (insert "\nint another_value;")
               (should (> (buffer-size) copilot-max-char))
               (should-not copilot-mode)
