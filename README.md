@@ -35,6 +35,8 @@ emacs -nw                              # 初回は straight がパッケージ�
 ```
 
 - PATH の追記は `--setup` より前に済ませる。`--setup` は clangd を導入した後に PATH 上の `clangd` の版を検査し、見つからないと失敗する。
+- `--install` は壊れたソースのキャッシュを再取得する。展開やビルドの途中で止まった場合は、
+  `--uninstall` で未導入のソースツリーを片付けてから再試行する。
 - clangd は GitHub から取得する Linux x86_64 専用の配布物で、ほかのアーキテクチャや GitHub へ到達できない環境では `--setup` がここで止まる。
 - `--gui` は `--setup` と `--install` に付けられる。`--setup --gui no` は GUI 依存を省く。`--install` では GUI バックエンドを
   `gtk3`（既定）/ `lucid` / `pgtk`（Wayland）/ `no`（端末専用）から選ぶ。`--setup` を `--gui no` にしたなら `--install` も `--gui no` にする。

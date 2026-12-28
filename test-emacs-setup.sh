@@ -318,7 +318,12 @@ echo "=== ダウンロード元のフォールバック ==="
 make_wget_stub() {
     local dir="$1"
     harness_require_dir "$dir"
-    mkdir -p "$dir" || harness_fatal "$dir を作成できません。"
+    # ダウンロードの検査だけなら configure が無いので make の前で止まる。
+    if ! mkdir -p "$dir/emacs-30.2" ||
+        ! printf '#!/bin/bash\nexit 0\n' > "$dir/emacs-30.2/autogen.sh" ||
+        ! chmod +x "$dir/emacs-30.2/autogen.sh"; then
+        harness_fatal "ソースの準備に失敗しました。"
+    fi
     cat > "$dir/wget" <<'WGETSTUB'
 #!/bin/bash
 printf 'wget %s\n' "$*" >> "$(dirname "$0")/calls.log"
@@ -338,14 +343,12 @@ done
 if [ -n "${WGET_FAIL_PATTERN:-}" ] && printf '%s' "$url" | grep -q "$WGET_FAIL_PATTERN"; then
     exit 8
 fi
-if [ -n "$out" ]; then
-    # 追記にする。実 wget の -O は truncate するが、truncate だと古い .part の内容が
-    # 消えてしまい「stale .part を再利用しない」検査が rm -f の有無に関わらず通る。
-    printf 'dummy-tarball\n' >> "$out"
+if [[ -n ${WGET_CORRUPT_PATTERN:-} && $url =~ $WGET_CORRUPT_PATTERN ]]; then
+    printf '<html>unavailable</html>\n' > "$out"
 else
-    printf 'dummy-tarball\n' > "$(basename "$url")"
+    # 古い .part を消しているか確認できるように追記する。
+    tar -czf - -C "$(dirname "$0")" emacs-30.2 >> "$out"
 fi
-exit 0
 WGETSTUB
     chmod +x "$dir/wget" || harness_fatal "$dir/wget を実行可能にできません。"
     assert_stubs_executable "$dir" wget
@@ -388,6 +391,7 @@ assert_download_urls() {
 
 assert_download_urls "download uses mirror first" "" yes no
 assert_download_urls "download falls back to upstream" "jaist" yes yes
+WGET_CORRUPT_PATTERN=jaist assert_download_urls "ミラーが HTML を返したら再取得する" "" yes yes
 
 DL_BOTH_STUB="$(harness_mktemp)" || harness_fatal "一時ディレクトリを作成できません。"
 make_wget_stub "$DL_BOTH_STUB"
@@ -430,6 +434,29 @@ assert_no_part_left() {
 
 assert_no_part_left "download leaves no .part on success" "" yes
 assert_no_part_left "download cleans .part when all sources fail" "." no
+WGET_CORRUPT_PATTERN=. assert_no_part_left "壊れた取得物を確定しない" "" no
+
+# configure より前に失敗した場合、導入済みの別ツールには触れない。
+DL_RETRY="$(harness_mktemp)" || harness_fatal "一時ディレクトリを作成できません。"
+make_wget_stub "$DL_RETRY"
+mkdir -p "$DL_DIR_PATH" "$HOME/.local/bin" || harness_fatal "再取得の準備に失敗しました。"
+printf 'existing\n' > "$HOME/.local/bin/ctags" || harness_fatal "ctags の準備に失敗しました。"
+printf 'broken\n' > "$DL_DIR_PATH/emacs-30.2.tar.gz" || harness_fatal "破損キャッシュを作成できません。"
+if ! PATH="$DL_RETRY:$PATH" "$SCRIPT" --install 30.2 >/dev/null 2>&1 &&
+    [ -x "$DL_DIR_PATH/emacs/autogen.sh" ] && [ -s "$DL_RETRY/calls.log" ]; then
+    record_pass "破損キャッシュを再取得する"
+else
+    record_fail "破損キャッシュを再取得する"
+fi
+rm -rf "$DL_DIR_PATH"
+PATH="$DL_RETRY:$PATH" "$SCRIPT" --install 30.2 >/dev/null 2>&1
+if [ -x "$DL_DIR_PATH/emacs/autogen.sh" ] && "$SCRIPT" --uninstall >/dev/null 2>&1 &&
+    [ ! -e "$DL_DIR_PATH/emacs" ] && grep -Fxq existing "$HOME/.local/bin/ctags"; then
+    record_pass "未導入のビルドツリーだけを片付ける"
+else
+    record_fail "未導入のビルドツリーだけを片付ける"
+fi
+rm -rf "$DL_DIR_PATH"
 
 # 壊れた .part が残っていても再利用されない
 DL_STALE_STUB="$(harness_mktemp)" || harness_fatal "一時ディレクトリを作成できません。"
@@ -1336,7 +1363,7 @@ assert_exit "setup rejects an invalid gui value" 1 --setup --gui bogus
 assert_exit "setup rejects unknown options" 1 --setup --unknown
 
 # 不正な GUI 値は副作用より前に弾く。後段で弾くとソースツリーが残り、
-# 次回の正しい install まで「already installed」で拒否されてしまう。
+# 次回の正しい install まで拒否されてしまう。
 GUI_EARLY_STUB="$(harness_mktemp)" || harness_fatal "一時ディレクトリを作成できません。"
 make_wget_stub "$GUI_EARLY_STUB"
 rm -rf "$HOME/.local"
@@ -1566,14 +1593,7 @@ make_install_stubs() {
 printf '%s\n' "${FAKE_NPROC_OUTPUT-3}"
 exit "${FAKE_NPROC_STATUS:-0}"
 NPROCSTUB
-    cat > "$dir/tar" <<'TARSTUB'
-#!/bin/bash
-mkdir -p emacs
-printf '#!/bin/bash\nexit 0\n' > emacs/autogen.sh
-printf '#!/bin/bash\nexit 0\n' > emacs/configure
-chmod +x emacs/autogen.sh emacs/configure
-exit 0
-TARSTUB
+    cp "$dir/emacs-30.2/autogen.sh" "$dir/emacs-30.2/configure" || harness_fatal "configure の準備に失敗しました。"
     cat > "$dir/make" <<'MAKESTUB'
 #!/bin/bash
 printf '%s\n' "$*" >> "$HOME/.local/make-args" || exit 93
@@ -1602,8 +1622,8 @@ INNER
 fi
 exit 0
 MAKESTUB
-    chmod +x "$dir/tar" "$dir/make" "$dir/nproc"
-    assert_stubs_executable "$dir" wget tar make nproc
+    chmod +x "$dir/make" "$dir/nproc"
+    assert_stubs_executable "$dir" wget make nproc
 }
 
 # 並列数を取得できなければ、ダウンロードもビルドも開始しない。
@@ -1637,6 +1657,7 @@ assert_install_verify() {
     rc=$?
     [ "$rc" -eq "$expected_exit" ] || problems="$problems exit=$rc(期待 $expected_exit)"
     grep -Fxq -- '-j3' "$HOME/.local/make-args" || problems="$problems 並列数不一致"
+    [ ! -e "$HOME/.local/downloads/emacs/.build-only" ] || problems="$problems 未導入の印が残存"
     if [ -n "$expect_msg" ]; then
         echo "$err" | grep -q "$expect_msg" || problems="$problems 文言なし"
         [ -d "$HOME/.local/downloads/emacs" ] || problems="$problems ソース未保持"
