@@ -151,8 +151,9 @@ GNU Global を使うプロジェクトでは、初回だけ `M-x ggtags-create-t
 ### 編集・保存の挙動
 
 - 30 秒操作がないときと全フレームがフォーカスを失ったときに、`auto-save-visited-mode` の対象ファイルを自動保存する。
-- 明示的に保存すると行末の空白を削除する。Markdown、パッチ（`diff-mode`）、`find-file-literally` で開いたファイル、
-  `no-conversion`（バイナリ）や `raw-text` のファイルは空白を保持する。
+- 明示的に保存すると行末の空白を削除する。Markdown、パッチ（`diff-mode`）、C++ の生文字列内では空白を保持する。
+- `find-file-literally` で開いたファイル、`no-conversion`（バイナリ）や `raw-text` のファイルは
+  行末の空白を保持し、最終改行も追加しない。
 - undo 履歴は Emacs を終了しても残る。
 - スペルチェックは辞書コマンドがあり、3000 文字以下のプログラム／Markdown バッファで自動起動する
   （Emacs Lisp を除く）。自動起動後に 3000 文字を超えると停止する。手動で有効化した状態は維持する。

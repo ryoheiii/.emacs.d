@@ -52,6 +52,18 @@
       (should (eq (assoc-default file auto-mode-alist #'string-match) 'c++-mode)))
     (should (eq (assoc-default "sample.c" auto-mode-alist #'string-match) 'c-mode))))
 
+(ert-deftest my-test-cpp-config-raw-string-whitespace ()
+  "行末の空白を削るときも生文字列の値は変えない。"
+  :tags '(:cpp-config)
+  (dolist (mode (if (my/treesit-cc-grammar-ready-p 'cpp)
+                    '(c++-mode c++-ts-mode) '(c++-mode)))
+    (with-temp-buffer
+      (funcall mode)
+      (let ((raw "auto s = R\"tag(a \"  \n\t\nb\t\n)tag\";"))
+        (insert "int i;  \n" raw "  \n// comment  \n\n")
+        (my/delete-trailing-whitespace-except-markdown)
+        (should (equal (buffer-string) (concat "int i;\n" raw "\n// comment\n")))))))
+
 (ert-deftest my-test-cpp-config-grep-command ()
   "C-c g の grep 初期入力は文字列 + grep-command-position で構成する.
 cons 形式は組み込み grep-default-command が型エラーになるため禁止."
