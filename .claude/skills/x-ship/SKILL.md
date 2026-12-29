@@ -5,66 +5,31 @@ allowed-tools: Bash, Read, Grep, Glob, Edit, Write, Skill, ExitWorktree
 disable-model-invocation: true
 ---
 
-現在のブランチの変更をコミットし、検証 → 最終レビューゲート → `--no-ff` マージ →
-push → CI 確認 → 後片付けまでを一気通貫で行う。
-
-## 引数
-
-- `$ARGUMENTS`: コミットメッセージや変更概要の補足（任意）。
-  `--no-push` を含む場合はローカルマージまでで終了する。
-
-## 前提とルール
-
-- `.claude/rules/git-workflow.md` / `commit-conventions.md` / `verification.md` に従う。
-- main / master へ直接コミットしない。fast-forward マージをしない。force push をしない。
-- fixup / squash などの履歴改変は **ユーザーの明示指示がある場合のみ** 行う。
-- コミットメッセージは Conventional Commits の日本語形式。`Co-Authored-By` トレーラーを付けない。
-- 各ステップは独立したシェルで実行されるため、変数はステップ内で解決する。
-
-## 手順
+タスク worktree で実行する。[Git 規約](../../rules/git-workflow.md) に従い、
+各手順は独立したシェルでも動くようにする。`$ARGUMENTS` は変更概要の補足に使う。
+`--no-push` の場合もローカルの後片付けまで行う。
 
 ### 1. 開始判定
 
-```bash
-BRANCH="$(git branch --show-current)"
-case "$BRANCH" in main|master) echo "停止: main/master 上では実行しない"; exit 2;; esac
-git status --porcelain
-git rev-list main..HEAD --oneline
-```
-
-- main / master 上なら停止する（ブランチで作業すること）。
-- dirty（未コミット変更あり）→ Step 2 へ。
-- clean かつ main から ahead のコミットあり → Step 2 をスキップして Step 4 へ（resume）。
-- clean かつ ahead なし → 「ship 対象がありません」と報告して停止する。
+`git branch --show-current`、`git status --porcelain`、`git log --oneline main..HEAD` を確認する。
+main / master、ブランチ未選択、対象なし、想定外の変更なら停止する。コミット済みなら手順3へ進む。
 
 ### 2. 論理単位コミット
 
-- 変更を小さな論理単位に分けてコミットする。整形・自動生成とロジック変更を混在させない。
-- `$ARGUMENTS` があればメッセージの参考にする。
-- 検証中に生成された意図しないファイル（リポジトリルート直下の生成物など）を
-  コミット対象に含めない（`git status --porcelain --ignored` で確認）。
+`git status --porcelain --ignored` で生成物を除外し、依頼範囲だけコミットする。
 
 ### 3. 履歴確認
 
-`git log --oneline main..HEAD` で履歴を確認する。整理（fixup/squash）が望ましい場合は
-**提案のみ** 行い、ユーザーの明示指示があった場合に実施する。
+`git log --oneline main..HEAD` で内容と粒度を確認する。明示指示なく履歴を書き換えない。
 
 ### 4. 検証
 
-`.claude/rules/verification.md` に従い、変更範囲に対応するテストを実行する:
-
-- 起動設定のみ: `make test-startup`
-- 表示・キーバインド・補完・クリップボード・GUI 分岐など tty へ影響する変更:
-  `make test-tty` と `make test-tty-live` も実行（`emacs -nw` が主用途のため必須）
-- それ以外の設定変更: `make test`
-- `emacs-setup.sh` 変更: `make test-setup` も実行
-- ドキュメントのみの変更: 記載パス・コマンドの実在確認で代替できる
-
-失敗したら修正 → コミット → 再検証。**通るまで先へ進まない**。
+[対象別の検証](../../rules/verification.md) を実行する。失敗したら原因を調べ、
+依頼範囲で修正・コミット・再検証する。未解決のままマージしない。
 
 ### 5. 最終レビューゲート（fail-closed）
 
-clean tree で、Codex final レビューの承認記録が現在の HEAD と一致することを確認する:
+未コミット変更がなく、final の承認記録が現在の HEAD と一致することを確認する。
 
 ```bash
 set -eu
@@ -90,9 +55,8 @@ fi
 
 ### 6. main へ --no-ff マージ
 
-タスク worktree から実行する。メインチェックアウトへの操作は `git -C` で行い、
-次の独立シェルへ渡す状態はタスク専用の Git 管理ディレクトリへ保存する。
-`--no-push` を指定された場合は、このシェルに `SHIP_PUSH=no` を渡す（既定は `yes`）:
+タスク worktree から実行し、後続手順の状態を専用の Git 管理ディレクトリに保存する。
+`--no-push` を指定された場合は、このシェルに `SHIP_PUSH=no` を渡す（既定は `yes`）。
 
 ```bash
 set -eu
@@ -104,11 +68,14 @@ TASK_WORKTREE="$(git rev-parse --show-toplevel)"
 case "$TASK_BRANCH" in main|master|'') echo "停止: タスク worktree が必要です" >&2; exit 2;; esac
 SHIP_STATE="$(git rev-parse --absolute-git-dir)/ship-state"
 test "$(git -C "$MAIN_ROOT" branch --show-current)" = main
-test -z "$(git -C "$MAIN_ROOT" status --porcelain)"
+MAIN_STATUS="$(git -C "$MAIN_ROOT" status --porcelain)"
+test -z "$MAIN_STATUS"
 git -C "$MAIN_ROOT" pull --ff-only origin main
 # このステップより前に main が更新されていた場合も検出する。
 git merge-base --is-ancestor "$(git -C "$MAIN_ROOT" rev-parse HEAD)" "$TASK_BRANCH"
-git -C "$MAIN_ROOT" merge --no-ff "$TASK_BRANCH"
+SUMMARY="$(git log --reverse --first-parent --format=%s main..HEAD)"
+test -n "$SUMMARY"
+git -C "$MAIN_ROOT" merge --no-ff "$TASK_BRANCH" -m "Merge branch '$TASK_BRANCH'" -m "$SUMMARY"
 MERGE_SHA="$(git -C "$MAIN_ROOT" rev-parse HEAD)"
 umask 077
 printf 'MAIN_ROOT=%q\nTASK_BRANCH=%q\nTASK_WORKTREE=%q\nMERGE_SHA=%q\nSHIP_PUSH=%q\n' \
@@ -116,7 +83,6 @@ printf 'MAIN_ROOT=%q\nTASK_BRANCH=%q\nTASK_WORKTREE=%q\nMERGE_SHA=%q\nSHIP_PUSH=
 mv -f "$SHIP_STATE.tmp" "$SHIP_STATE"
 ```
 
-- マージメッセージは `Merge branch '<ブランチ名>'` に変更概要を添える。
 - 更新後の main がタスクブランチに含まれていなければマージを中止する。
   main を取り込んでテスト・最終レビューをやり直してから再開する。
   rebase は明示指示がない限り行わない。
@@ -146,13 +112,10 @@ test -n "$RUN_ID"
 gh run watch "$RUN_ID" --exit-status
 ```
 
-push 起動の CI（Emacs 回帰テスト）を `gh run watch <run-id> --exit-status` で確認する
-（Claude Code では `run_in_background: true` で待つ）。失敗した場合はログを取得して
-原因を報告し、修正方針の指示を仰ぐ（勝手に revert / force push しない）。
+CI 失敗時はログを調べ、依頼範囲の不具合は専用 worktree で修正・再検証する。
+無断の revert や force push は行わない。
 
 ### 8. 後片付け
-
-`.claude/rules/git-workflow.md`「マージ後の後片付け」に従い、必ず実施する。
 
 タスク worktree から次を実行する。状態は worktree 削除前に読み込み、
 削除後も同じシェル内でブランチの後片付けまで完了する。
@@ -165,34 +128,32 @@ source "$SHIP_STATE"
 test "$(git branch --show-current)" = "$TASK_BRANCH"
 test "$(git rev-parse --show-toplevel)" = "$TASK_WORKTREE"
 git merge-base --is-ancestor "$TASK_BRANCH" main
-# GitHub が自動削除したブランチの古い追跡 ref を取り除く。
-# 通信失敗時は、再実行に必要な worktree と状態を残して停止する。
+UPSTREAM="$(git for-each-ref --format='%(upstream)' "refs/heads/$TASK_BRANCH")"
+# 通信失敗や未マージの追加コミットがあれば worktree と再開用の状態を残す。
 if [ "$SHIP_PUSH" = yes ]; then
   git fetch --prune origin
+  if [ "$UPSTREAM" = "refs/remotes/origin/$TASK_BRANCH" ] && git show-ref --verify --quiet "$UPSTREAM"; then
+    git merge-base --is-ancestor "$UPSTREAM" "$MERGE_SHA"
+    git push origin --delete "$TASK_BRANCH"
+  fi
 fi
 cd "$MAIN_ROOT"
 git worktree remove "$TASK_WORKTREE"
-git worktree prune
-# -d は upstream を優先する。main への取り込み確認済みの対象だけ解除する。
-if [ -n "$(git for-each-ref --format='%(upstream)' "refs/heads/$TASK_BRANCH")" ]; then
+# main へ取り込み済みでも upstream が遅れていると -d が拒否される。
+if ! git branch -d "$TASK_BRANCH"; then
+  git merge-base --is-ancestor "$TASK_BRANCH" main
+  rc=0
+  git merge-base --is-ancestor "$TASK_BRANCH" "$UPSTREAM" || rc=$?
+  test "$rc" -eq 1
   git branch --unset-upstream "$TASK_BRANCH"
-fi
-git branch -d "$TASK_BRANCH"
-if [ "$SHIP_PUSH" = yes ] && git show-ref --verify --quiet "refs/remotes/origin/$TASK_BRANCH"; then
-  git push origin --delete "$TASK_BRANCH"
+  git branch -d "$TASK_BRANCH"
 fi
 ```
 
-- `--no-push` 時は Step 7 を省略し、このステップではリモート削除も省略する。
-- ExitWorktree（remove）を使う場合も、先に状態を読み込む。退出ツールが当該ブランチを削除済みなら `branch -d` は省略する。
-- `-D` は使わない。削除が拒否されたら原因を確認して報告する。
-- 承認記録 `.claude/review-state/final-approval-*` のうち当該ブランチ分を削除する。
+この手順では今回 push して追跡している同名のタスクブランチだけを削除する。
+`--no-push` ではリモートに触れない。削除に失敗したら強制せず、残った対象と理由を報告する。
 
 ### 9. 報告
 
-- マージコミットの SHA とメッセージ
-- 実行した検証コマンドと結果
-- 最終レビューゲートの結果（省略時はその旨と理由）
-- push / CI の結果（スキップ時はその旨）
-- 削除したブランチ・worktree
-- 残作業・未検証事項
+マージ SHA と概要、検証、最終レビュー、push・CI、削除したブランチ・worktree、
+未実施事項と理由を報告する。

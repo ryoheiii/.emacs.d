@@ -845,6 +845,8 @@ exit 18
     def test_ship_independent_shells_push_ci_and_cleanup(self):
         main, bare, worktree = self.ship_fixture()
         self.assertEqual(self.ship_step(6, worktree).returncode, 0)
+        message = self.run_cmd('git', '-C', str(main), 'log', '-1', '--format=%B').stdout
+        self.assertEqual(message.strip(), "Merge branch 'fix/fixture'\n\ntask")
         merged = self.run_cmd('git', '-C', str(main), 'rev-parse', 'HEAD').stdout.strip()
         result = self.ship_step(7, worktree)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -894,6 +896,20 @@ exit 18
             self.assertNotEqual(self.run_cmd('git', '-C', str(main), 'show-ref', '--verify', ref).returncode, 0)
         self.assertEqual(self.run_cmd('git', '-C', str(main), 'rev-parse', 'fix/other').stdout, other_head)
         self.assertEqual(self.run_cmd('git', '-C', str(bare), 'rev-parse', 'fix/other').stdout, other_head)
+
+    def test_ship_cleanup_preserves_new_remote_commit(self):
+        main, bare, worktree = self.ship_fixture()
+        self.assertEqual(self.ship_step(6, worktree).returncode, 0)
+        self.assertEqual(self.ship_step(7, worktree).returncode, 0)
+        # マージ後、別の作業者がリモートのタスクブランチに追加コミットした場合。
+        extra = self.run_cmd('git', '-C', str(main), 'commit-tree', 'HEAD^{tree}',
+                             '-p', 'fix/fixture', '-m', 'other').stdout.strip()
+        self.assertTrue(extra)
+        self.assertEqual(self.run_cmd('git', '-C', str(main), 'push', 'origin',
+                                      f'{extra}:refs/heads/fix/fixture').returncode, 0)
+        self.assertNotEqual(self.ship_step(8, worktree).returncode, 0)
+        self.assertTrue(worktree.exists())
+        self.assertEqual(self.run_cmd('git', '-C', str(bare), 'rev-parse', 'fix/fixture').stdout.strip(), extra)
 
     def test_ship_cleanup_remote_failure_preserves_task(self):
         main, _bare, worktree = self.ship_fixture()
