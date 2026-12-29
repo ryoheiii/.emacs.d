@@ -159,7 +159,6 @@ require_commands() {
 require_linux() {
     if [ "$(uname)" != Linux ]; then
         echo "Error: この操作は Linux (Debian/Ubuntu) 専用です。" >&2
-        echo "       macOS では homebrew-emacs-plus などを利用してください。" >&2
         exit 1
     fi
 }
@@ -767,7 +766,7 @@ setup_env() {
     validate_gui_toolkit "$gui"
 
     # gcc は build-essential で導入する対象そのものなので事前チェックに含めない。
-    # 順序は macOS ガード → sudo/apt 系の確認 → build-essential → gcc 検出。
+    # 順序は Linux の確認 → sudo/apt 系の確認 → build-essential → gcc 検出。
     require_linux
     require_commands sudo apt-get apt-cache
 

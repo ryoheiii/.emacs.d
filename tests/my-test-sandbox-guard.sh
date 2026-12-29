@@ -20,28 +20,16 @@ my_test_guard__reject() {
 # 現在のユーザーの登録済みホームディレクトリを stdout へ出す。
 # 取得できなければ何も出さずに非ゼロを返す。
 my_test_guard__real_home() {
-    local uid uname_ passwd_line dscl_out home_dir
+    local uid passwd_line home_dir
 
     uid="$(id -u 2>/dev/null)" || return 1
     [ -n "$uid" ] || return 1
 
     # 取得と解析は必ず分ける。パイプで繋ぐと pipefail の無い呼び出し元では
     # 前段が非ゼロ終了しても後段の成功で全体が成功扱いになる。
-    if command -v getent >/dev/null 2>&1; then
-        passwd_line="$(getent passwd "$uid" 2>/dev/null)" || return 1
-        [ -n "$passwd_line" ] || return 1
-        home_dir="$(printf '%s\n' "$passwd_line" | cut -d: -f6)" || return 1
-    elif command -v dscl >/dev/null 2>&1; then
-        # macOS には getent が無い。出力は "NFSHomeDirectory: /Users/foo" 形式。
-        uname_="$(id -un 2>/dev/null)" || return 1
-        [ -n "$uname_" ] || return 1
-        dscl_out="$(dscl . -read "/Users/$uname_" NFSHomeDirectory 2>/dev/null)" || return 1
-        [ -n "$dscl_out" ] || return 1
-        home_dir="$(printf '%s\n' "$dscl_out" | awk '/^NFSHomeDirectory:/ {print $2}')" || return 1
-    else
-        return 1
-    fi
-
+    passwd_line="$(getent passwd "$uid" 2>/dev/null)" || return 1
+    [ -n "$passwd_line" ] || return 1
+    home_dir="$(printf '%s\n' "$passwd_line" | cut -d: -f6)" || return 1
     [ -n "$home_dir" ] || return 1
     printf '%s\n' "$home_dir"
 }
