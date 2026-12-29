@@ -4,6 +4,9 @@
 # -E は ERR トラップを子の実行環境にも引き継ぐ（現在は ERR トラップなし）。
 set -Eeuo pipefail
 
+# 個人の tar 設定によるファイルの除外、リンクの実体化、一覧形式の変更を防ぐ。
+unset TAR_OPTIONS
+
 ##### 設定 #####
 readonly EMACS_DIR="$HOME/.emacs.d"
 readonly LOADS_DIR="$EMACS_DIR/loads"
@@ -201,7 +204,7 @@ find_node_tarball() {
 # 展開・実行検証が完了するまで既存の版とリンクには触れない。
 setup_node_offline() (
     require_commands python3 tar mktemp
-    local tarball="$1" topdir members member staging live backup link_stage
+    local tarball="$1" topdir staging live backup link_stage
     local had_live=no installed=no committed=no had_active=no link_started=no
     local node_version npm_version
     # 同版の再導入では旧版を削除するため、リンク先を管理対象にしない。
@@ -210,54 +213,50 @@ setup_node_offline() (
         exit 1
     fi
     mkdir -p "$NODE_INSTALL_BASE"
-    members="$(tar -tf "$tarball")"
-    topdir="${members%%/*}"
-    if [[ ! "$topdir" =~ $NODE_INSTALL_NAME_PATTERN ]]; then
-        echo "Error: Node.js アーカイブの最上位ディレクトリが不正です。" >&2
-        exit 1
-    fi
-    while IFS= read -r member; do
-        case "/$member/" in
-            *'/../'*|*'/./'*) echo "Error: アーカイブに不正な相対パスがあります。" >&2; exit 1 ;;
-        esac
-        case "$member" in
-            "$topdir"|"$topdir/"*) ;;
-            *) echo "Error: アーカイブに別の最上位パスがあります。" >&2; exit 1 ;;
-        esac
-    done <<< "$members"
-    if [ "$(basename "$tarball")" != "$topdir.tar.xz" ]; then
-        echo "Error: tarball 名と内容の版が一致しません。" >&2
-        exit 1
-    fi
-    # 通常ファイル・ディレクトリ・内部リンクだけを許可する。
-    python3 - "$tarball" "$topdir" <<'NODE_VALIDATE'
+    # 一覧用に再度解凍せず、ファイル名・全パス・リンクを同じ検査で確認する。
+    python3 - "$tarball" "$NODE_INSTALL_NAME_PATTERN" <<'NODE_VALIDATE'
+import lzma
 import posixpath
+import re
 import sys
 import tarfile
 from pathlib import PurePosixPath
-archive, root = sys.argv[1:]
-with tarfile.open(archive) as source:
-    members = source.getmembers()
-    paths = [PurePosixPath(member.name) for member in members]
-    if len(set(paths)) != len(paths):
-        sys.exit('Error: duplicate archive member')
-    symlinks = {path for member, path in zip(members, paths) if member.issym()}
-    for member, path in zip(members, paths):
-        # symlink の親を通る展開は、字面の相対パスと実際の宛先が一致しない。
-        if any(parent in symlinks for parent in path.parents):
-            sys.exit('Error: archive member traverses a symbolic link')
-        if path.is_absolute() or '..' in path.parts or path.parts[0] != root:
-            sys.exit('Error: archive path is outside the expected directory')
-        if not (member.isfile() or member.isdir() or member.issym() or member.islnk()):
-            sys.exit('Error: unsupported archive member type')
-        if member.issym() or member.islnk():
-            base = str(path.parent) if member.issym() else ''
-            target = PurePosixPath(posixpath.normpath(posixpath.join(base, member.linkname)))
-            if target.is_absolute() or not target.parts or target.parts[0] != root:
-                sys.exit('Error: archive link leaves the expected directory')
-            if member.islnk() and any(parent in symlinks for parent in target.parents):
-                sys.exit('Error: hard link traverses a symbolic link')
+archive, pattern = sys.argv[1:]
+try:
+    with tarfile.open(archive, 'r:xz') as source:
+        members = source.getmembers()
+except (OSError, EOFError, tarfile.TarError, lzma.LZMAError) as error:
+    sys.exit(f'Error: Node.js アーカイブの読み取りに失敗しました: {error}')
+
+root = members[0].name.partition('/')[0] if members else ''
+if not re.fullmatch(pattern, root):
+    sys.exit('Error: Node.js アーカイブの最上位ディレクトリが不正です。')
+if posixpath.basename(archive) != root + '.tar.xz':
+    sys.exit('Error: tarball 名と内容の版が一致しません。')
+paths = [PurePosixPath(member.name) for member in members]
+if len(set(paths)) != len(paths):
+    sys.exit('Error: duplicate archive member')
+symlinks = {path for member, path in zip(members, paths) if member.issym()}
+for member, path in zip(members, paths):
+    # symlink の親を通る展開は、字面の相対パスと実際の宛先が一致しない。
+    if any(parent in symlinks for parent in path.parents):
+        sys.exit('Error: archive member traverses a symbolic link')
+    if '..' in path.parts or '.' in member.name.split('/'):
+        sys.exit('Error: アーカイブに不正な相対パスがあります。')
+    if not path.parts or path.parts[0] != root:
+        sys.exit('Error: アーカイブに別の最上位パスがあります。')
+    if not (member.isfile() or member.isdir() or member.issym() or member.islnk()):
+        sys.exit('Error: unsupported archive member type')
+    if member.issym() or member.islnk():
+        base = str(path.parent) if member.issym() else ''
+        target = PurePosixPath(posixpath.normpath(posixpath.join(base, member.linkname)))
+        if target.is_absolute() or not target.parts or target.parts[0] != root:
+            sys.exit('Error: archive link leaves the expected directory')
+        if member.islnk() and any(parent in symlinks for parent in target.parents):
+            sys.exit('Error: hard link traverses a symbolic link')
 NODE_VALIDATE
+    topdir="${tarball##*/}"
+    topdir="${topdir%.tar.xz}"
     live="$NODE_INSTALL_BASE/$topdir"
     backup="$live.bak"
     if [ -e "$backup" ] || [ -L "$backup" ]; then

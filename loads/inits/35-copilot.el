@@ -54,6 +54,9 @@ nil にする。`my/copilot-toggle' から切り替えると custom.el へ保存
   "copilot language server の導入先。`copilot-install-dir' と一致させる。
 既定の .emacs.d/.cache/ はリポジトリ直下に自動生成物を作るため使わない。")
 
+(defconst my/copilot-default-max-char 1000000
+  "Copilot のロード前後で共通の送信上限。")
+
 ;;; パス検出
 ;; Node.js の検出処理は my-node-path.el にまとめる。実行は可用性判定の直前。
 (require 'my-node-path)
@@ -153,7 +156,7 @@ nil にする。`my/copilot-toggle' から切り替えると custom.el へ保存
     ;; 上限以上は my/copilot-maybe-enable で自動有効化を避ける。
     ;; 無制限 (-1) にしないのは .log が c-mode に割り当てられており、
     ;; 巨大なログをそのまま送ってしまうため。
-    (copilot-max-char 1000000)
+    (copilot-max-char my/copilot-default-max-char)
     (copilot-install-dir my/copilot-install-dir)                   ; language server の保存先
     :preface
     (defvar my/copilot--automatic-toggle nil)
@@ -168,10 +171,12 @@ nil にする。`my/copilot-toggle' から切り替えると custom.el へ保存
       (unless my/copilot--automatic-toggle
         (setq my/copilot-auto-enabled nil)
         (remove-hook 'after-change-functions #'my/copilot-stop-if-large t)))
+    (defun my/copilot-too-large-p ()
+      "本文全体が Copilot の送信上限以上なら non-nil。負の上限は無制限。"
+      (and (>= copilot-max-char 0) (>= (buffer-size) copilot-max-char)))
     (defun my/copilot-stop-if-large (&rest _)
       "自動開始した本文が上限へ達したら停止し、再接続時の切り詰めを防ぐ。"
-      (when (and my/copilot-auto-enabled (>= copilot-max-char 0)
-                 (>= (buffer-size) copilot-max-char))
+      (when (and my/copilot-auto-enabled (my/copilot-too-large-p))
         (setq my/copilot-auto-enabled nil)
         (remove-hook 'after-change-functions #'my/copilot-stop-if-large t)
         (let ((my/copilot--automatic-toggle t))
@@ -185,12 +190,14 @@ prog-mode のバッファを開くたびにエラーになる。導入は M-x co
       ;; 上流は point-max と上限を比較するため、サイズが上限と等しい場合も
       ;; 切り詰め警告になる。buffer-size は narrowing の外も含めて判定する。
       ;; 起動時の *scratch* も prog-mode 派生。ファイルを開くまで起動しない。
-      (when (and buffer-file-name (my/copilot-server-available-p))
-        ;; :custom の遅延設定はパッケージのロード時に反映される。
-        ;; 未導入なら従来どおりロードせず、導入済みの場合だけ上限を参照する。
-        (require 'copilot)
-        (when (or (< copilot-max-char 0)
-                  (< (buffer-size) copilot-max-char))
+      (when buffer-file-name
+        ;; 上限以上なら、WSL で時間のかかる PATH 探索も本体のロードも省く。
+        (custom-initialize-default 'copilot-max-char 'my/copilot-default-max-char)
+        (when (and (not (my/copilot-too-large-p))
+                   (my/copilot-server-available-p)
+                   (require 'copilot)
+                   ;; ロード後の個人設定で上限が下がる場合も、送信前に確認する。
+                   (not (my/copilot-too-large-p)))
           (condition-case err
               (let ((my/copilot--automatic-toggle t)
                     (inhibit-message t))

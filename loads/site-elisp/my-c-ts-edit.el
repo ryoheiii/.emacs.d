@@ -27,12 +27,15 @@
   "point がコメントまたは文字列の中なら non-nil（cc-mode の `c-in-literal' 相当）."
   ;; 行継続した // コメントや引用符を含む生文字列を構文表だけでは判別できない。
   ;; 空白で隣のコメントを拾わないよう、直前の 1 文字を含むノードを調べる。
-  (or (nth 8 (syntax-ppss))
-      (and (derived-mode-p 'c-ts-mode 'c++-ts-mode)
-           (not (bobp))
-           (treesit-parser-list)
-           (member (treesit-node-type (treesit-node-on (1- (point)) (point)))
-                   '("comment" "raw_string_content")))))
+  ;; 編集範囲の外にある開始記号も、構文の判定時だけ参照する。
+  (save-restriction
+    (widen)
+    (or (nth 8 (syntax-ppss))
+        (and (derived-mode-p 'c-ts-mode 'c++-ts-mode)
+             (not (bobp))
+             (treesit-parser-list)
+             (member (treesit-node-type (treesit-node-on (1- (point)) (point)))
+                     '("comment" "raw_string_content"))))))
 
 (defun my/c-ts-hungry-delete-backward (&optional arg)
   "直前の空白をまとめて削除する（cc-mode の hungry delete 相当）.
@@ -181,9 +184,15 @@ point の後ろに空白以外が残る行では何もしない。cc-mode の cl
                        "['\"]" "'")))
       (goto-char beg)
       (while (re-search-forward quotes end t)
-        (let ((pos (1- (point))))
-          (when (member (treesit-node-type (treesit-node-at pos))
-                        '("number_literal" "raw_string_content"))
+        (let* ((pos (1- (point)))
+               (type (treesit-node-type (treesit-node-at pos))))
+          (when (or (member type '("number_literal" "raw_string_content"))
+                    ;; マクロ本体はひとつのノード。u8'1' などの文字定数とは区別する。
+                    (and (equal type "preproc_arg") (eq (char-before) ?')
+                         (looking-at-p "[[:xdigit:]]")
+                         (save-excursion
+                           (skip-chars-backward "[:alnum:]_'")
+                           (looking-at-p "[0-9]"))))
             (put-text-property pos (point) 'syntax-table '(1))))))))
 
 (defun my/c-ts-outline-predicate (node)

@@ -62,7 +62,7 @@
         (neotree-hide)
       (let ((project-dir (when-let* ((proj (project-current)))
                            (project-root proj)))
-            (file-name (buffer-file-name)))
+            (file-name (buffer-file-name (buffer-base-buffer))))
         (neotree-show)
         (when project-dir (neotree-dir project-dir))
         (when file-name   (neotree-find file-name))))))

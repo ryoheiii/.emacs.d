@@ -383,15 +383,18 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
 
 (ert-deftest my-test-audit-copy-format-and-clipboard ()
   :tags '(:audit)
-  (let ((buffer-file-name "/tmp/test-%s.c") (kill-ring nil) copied
-        (select-enable-clipboard t))
-    (let ((interprogram-cut-function (lambda (text &optional _) (setq copied text))))
-      (my/copy-file-name)
-      (should (equal (car kill-ring) "test-%s.c"))
-      (should (equal copied "test-%s.c"))
-      (cl-letf (((symbol-function 'file-truename) (lambda (_) "/tmp/real-%s.c")))
-        (should (string-suffix-p "/tmp/real-%s.c" (my/copy-file-path)))
-        (should (equal copied "/tmp/real-%s.c"))))))
+  (with-temp-buffer
+    (setq buffer-file-name "/tmp/test-%s.c")
+    (dolist (view (list (current-buffer) (clone-indirect-buffer nil nil)))
+      (with-current-buffer view
+        (let* ((kill-ring nil) copied (select-enable-clipboard t)
+               (interprogram-cut-function (lambda (text &optional _) (setq copied text))))
+          (my/copy-file-name)
+          (should (equal (car kill-ring) "test-%s.c"))
+          (should (equal copied "test-%s.c"))
+          (cl-letf (((symbol-function 'file-truename) (lambda (_) "/tmp/real-%s.c")))
+            (should (string-suffix-p "/tmp/real-%s.c" (my/copy-file-path)))
+            (should (equal copied "/tmp/real-%s.c"))))))))
 
 (ert-deftest my-test-audit-package-candidates ()
   :tags '(:audit)
@@ -1137,18 +1140,19 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
               (should (equal (buffer-string) "前回の出力")))))
       (delete-directory directory t))))
 
-(ert-deftest my-test-audit-markdown-replaced-output ()
-  "変換中に同じ更新時刻・サイズの別ファイルへ差し替えられた HTML を残す。"
-  :tags '(:audit)
+(defun my-test-audit--markdown-replaced-output (link)
+  "変換中に作られた別の HTML を保護する。LINK ならリンク先も未作成の状態を試す。"
   (require 'markdown-mode)
   (let* ((directory (make-temp-file "my-test-html-replaced-" t))
          (output (expand-file-name "document.html" directory))
          (other (expand-file-name "other.html" directory))
          (replace-output
           (lambda ()
-            (with-temp-file other (insert "他者の編集"))
-            (set-file-times other (file-attribute-modification-time (file-attributes output)))
-            (rename-file other output t))))
+            (if link
+                (make-symbolic-link other output)
+              (with-temp-file other (insert "他者の編集"))
+              (set-file-times other (file-attribute-modification-time (file-attributes output)))
+              (rename-file other output t)))))
     (unwind-protect
         (with-temp-buffer
           (markdown-mode)
@@ -1156,7 +1160,7 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
           (insert "# 本文\n")
           (save-buffer)
           (dolist (pandoc '(nil t))
-            (with-temp-file output (insert "前回の出力"))
+            (unless link (with-temp-file output (insert "前回の出力")))
             (if pandoc
                 (let ((markdown-command "cat") (markdown-after-export-hook (list replace-output)))
                   (should-error (my-markdown-export t) :type 'user-error))
@@ -1167,11 +1171,23 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
                            0)))
                 (should-error (my/markdown-run-mdh "mdh" buffer-file-name output nil)
                               :type 'user-error)))
-            (with-temp-buffer
-              (insert-file-contents output)
-              (should (equal (buffer-string) "他者の編集")))))
+            (if link
+                (progn
+                  (should (equal (file-symlink-p output) other))
+                  (should-not (file-exists-p other))
+                  (delete-file output))
+              (with-temp-buffer
+                (insert-file-contents output)
+                (should (equal (buffer-string) "他者の編集"))))))
       (when-let* ((html (find-buffer-visiting output))) (kill-buffer html))
       (delete-directory directory t))))
+
+(ert-deftest my-test-audit-markdown-replaced-output ()
+  "同じ更新時刻・サイズでの差し替えや、新たなリンクを検出して変換を止める。"
+  :tags '(:audit)
+  (my-test-audit--markdown-replaced-output nil)
+  (unless (eq system-type 'windows-nt)
+    (my-test-audit--markdown-replaced-output t)))
 
 (ert-deftest my-test-audit-markdown-mdh-requires-file ()
   :tags '(:audit)

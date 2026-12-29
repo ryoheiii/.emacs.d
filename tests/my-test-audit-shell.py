@@ -421,8 +421,11 @@ class AuditShellTests(unittest.TestCase):
         versions.symlink_to(self.root / 'versions')
         link = tree / 'repos/example/link'
         link.symlink_to('data')
+        # 個人の tar 設定でリンクを実体にしたり、作成・展開時にデータを欠落させない。
+        self.env['TAR_OPTIONS'] = '--dereference --exclude=data'
         self.assertEqual(self.setup_cmd('--packing-package').returncode, 0)
         link.unlink()
+        self.env['TAR_OPTIONS'] = '--exclude=data'
         self.assertEqual(self.setup_cmd('--extract-package').returncode, 0)
         self.assertFalse(versions.is_symlink())
         self.assertTrue((versions / 'default.el').is_file())
@@ -1127,6 +1130,26 @@ exit 18
                             self.assertFalse(live.exists())
                         self.assertFalse(Path(str(live) + '.bak').exists())
 
+    def test_node_archive_paths_match_filename(self):
+        root = self.node_archive().name
+        archive = next((self.home / '.local/downloads/node').glob('*.tar.xz'))
+        for paths, error in ((['invalid'], '最上位ディレクトリ'),
+                             ([root.replace('v22', 'v21')], 'tarball 名と内容の版'),
+                             ([root + '/file', 'other/file'], '別の最上位パス'),
+                             ([root + '/./file'], '不正な相対パス'),
+                             ([root + '/../file'], '不正な相対パス')):
+            with self.subTest(paths=paths):
+                with tarfile.open(archive, 'w:xz') as tar:
+                    for path in paths:
+                        tar.addfile(tarfile.TarInfo(path))
+                result = self.setup_cmd('--setup-node')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(error, result.stderr)
+        archive.write_bytes(b'broken')
+        result = self.setup_cmd('--setup-node')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('Traceback', result.stderr)
+
     def test_node_archive_links_cannot_escape(self):
         live = self.node_archive()
         archive = next((self.home / '.local/downloads/node').glob('*.tar.xz'))
@@ -1141,6 +1164,7 @@ exit 18
                 self.assertFalse(live.exists())
 
     def test_node_internal_leaf_symlink_is_supported(self):
+        self.env['TAR_OPTIONS'] = '--verbose'
         live = self.node_archive()
         src = self.root / 'node-src'
         (src / 'lib').mkdir()
