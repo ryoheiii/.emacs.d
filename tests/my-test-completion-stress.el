@@ -85,17 +85,24 @@
   "未導入時は Copilot をロードせず、未定義の遅延設定も参照しない。"
   :tags '(:completion-stress)
   (skip-unless (my/copilot-available-p))
-  (let ((was-bound (boundp 'copilot-max-char))
+  (let ((lookups 0)
+        (was-bound (boundp 'copilot-max-char))
         (old (and (boundp 'copilot-max-char) copilot-max-char)))
     (unwind-protect
         (progn
           (makunbound 'copilot-max-char)
-          (cl-letf (((symbol-function 'my/copilot-server-available-p) (lambda () nil))
+          (cl-letf (((symbol-function 'my/copilot-server-available-p)
+                     (lambda () (cl-incf lookups) nil))
                     ((symbol-function 'require)
                      (lambda (&rest _) (ert-fail "未導入時にパッケージをロードした"))))
             (with-temp-buffer
               (setq buffer-file-name "demo.c")
-              (my/copilot-maybe-enable))))
+              (insert-char ?a 1000000)
+              (my/copilot-maybe-enable)
+              (should (zerop lookups))
+              (delete-char -1)
+              (my/copilot-maybe-enable)
+              (should (= lookups 1)))))
       (if was-bound (setq copilot-max-char old) (makunbound 'copilot-max-char)))))
 
 (ert-deftest my-test-completion-stress-copilot-scratch ()
@@ -265,7 +272,8 @@
         (insert-char ?あ size)
         ;; 見えている範囲が小さくても本文全体の大きさで判断する。
         (narrow-to-region (point) (point))
-        (cl-letf (((symbol-function 'my/copilot-server-available-p) (lambda () t))
+        (cl-letf (((symbol-function 'my/copilot-server-available-p)
+                   (lambda () (should enable) t))
                   ((symbol-function 'copilot-mode)
                    (lambda (arg)
                      (push arg calls)
