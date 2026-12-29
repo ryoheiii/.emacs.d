@@ -860,11 +860,24 @@ helper の直接呼び出しでは electric-layout / electric-indent との連�
       (my-test-cpp-config--type ";")
       (should (equal (buffer-string) "// note \\\n}\n;\n")))
     ;; 数値の桁区切りを文字定数の開始と誤認して後続の自動改行を止めない。
+    (dolist (text '("int n = 1'000" "#define N 1'000\nint n = N"
+                    "#define N 0xA'B'C\nint n = N" "#define CH u8'1'\nint n = CH"))
+      (with-temp-buffer
+        (funcall mode)
+        (insert text)
+        (my-test-cpp-config--type ";char c = 'x';")
+        (should (equal (buffer-string) (concat text ";\nchar c = 'x';\n")))))
+    ;; 文字列の中身だけに絞っても、DEL は 1 文字だけ削り、文末記号で改行しない。
     (with-temp-buffer
       (funcall mode)
-      (insert "int n = 1'000")
-      (my-test-cpp-config--type ";char c = 'x';")
-      (should (equal (buffer-string) "int n = 1'000;\nchar c = 'x';\n"))))
+      (insert "const char *s = \"")
+      (let ((beg (point)))
+        (insert "code    ")
+        (save-excursion (insert "\";"))
+        (narrow-to-region beg (point))
+        (call-interactively (key-binding (kbd "DEL")))
+        (my-test-cpp-config--type ";")
+        (should (equal (buffer-string) "code   ;")))))
   ;; 二重引用符を含む生文字列の内部では改行の削除も挿入もしない。
   (with-temp-buffer
     (c++-ts-mode)
@@ -881,11 +894,15 @@ helper の直接呼び出しでは electric-layout / electric-indent との連�
   ;; 開始区切りが表示範囲外でも、本文の引用符は文字列を閉じない。
   (with-temp-buffer
     (c++-ts-mode)
-    (insert "auto s = R\"(a\n\"\n)\";")
+    (insert "auto s = R\"(a\n\"    \n)\";")
     (forward-line -1)
     (narrow-to-region (point) (line-end-position))
     (syntax-propertize (point-max))
-    (should (equal (syntax-after (point-min)) '(1))))
+    (should (equal (syntax-after (point-min)) '(1)))
+    (goto-char (point-max))
+    (call-interactively (key-binding (kbd "DEL")))
+    (my-test-cpp-config--type ";")
+    (should (equal (buffer-string) "\"   ;")))
   ;; パーサーが無いときも構文表で判定し、通常の編集を続けられる。
   (with-temp-buffer
     (cl-letf (((symbol-function 'treesit-ready-p) (lambda (&rest _) nil)))
