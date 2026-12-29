@@ -24,7 +24,8 @@ def assess_log(text, exit_status, timed_out=False):
     incomplete = "imenu-max-index-time" in text or "imenu-incomplete=t" in text
     max_rss, passed, completed = {}, set(), set()
     phase = None
-    for line in text.splitlines():
+    lines = text.splitlines()
+    for line in lines:
         match = re.search(r"LARGE_FILE phase=(write|read)\b", line)
         if match:
             phase = match[1]
@@ -37,7 +38,7 @@ def assess_log(text, exit_status, timed_out=False):
             passed.add(phase)
         if phase in passed and "Ran 1 tests, 1 results as expected, 0 unexpected" in line:
             completed.add(phase)
-    warnings_errors = [line.strip() for line in text.splitlines() if re.search(
+    warnings_errors = [line.strip() for line in lines if re.search(
         r"unexpected-warnings=|unexpected-async-errors=|Warning[ (:]|FAILED|"
         r"(?:Error|Emergency) \([^)]*\):|"
         r"runner-error=|imenu-incomplete=t|Error running|"
@@ -148,8 +149,7 @@ def main():
                 code = process.returncode
             finally:
                 process.stdout.close()
-        text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", log.read_text(errors="replace"))
-        assessment = assess_log(text, code, timed_out)
+        assessment = assess_log(log.read_text(errors="replace"), code, timed_out)
         record = {
             "mode": mode, "source_lines": 100000, "layout": "mixed",
             "exit_status": code, "outer_timeout": timed_out,
