@@ -846,13 +846,34 @@ helper の直接呼び出しでは electric-layout / electric-indent との連�
       (funcall mode)
       (insert "// note \\\n}\n")
       (my-test-cpp-config--type ";")
-      (should (equal (buffer-string) "// note \\\n}\n;\n"))))
+      (should (equal (buffer-string) "// note \\\n}\n;\n")))
+    ;; 数値の桁区切りを文字定数の開始と誤認して後続の自動改行を止めない。
+    (with-temp-buffer
+      (funcall mode)
+      (insert "int n = 1'000")
+      (my-test-cpp-config--type ";char c = 'x';")
+      (should (equal (buffer-string) "int n = 1'000;\nchar c = 'x';\n"))))
   ;; 二重引用符を含む生文字列の内部では改行の削除も挿入もしない。
   (with-temp-buffer
     (c++-ts-mode)
     (insert "const char *raw = R\"delim(value \"\n}\n")
     (my-test-cpp-config--type "else;")
     (should (equal (buffer-string) "const char *raw = R\"delim(value \"\n}\nelse;")))
+  ;; 生文字列の閉じ行の空白はデータの一部。終端後は通常のコードに戻る。
+  (dolist (text '("R\"(a \" b)\"" "R\"tag(a \"\n  b\n)tag\"" "R\"(\n  a\n)\""))
+    (with-temp-buffer
+      (c++-ts-mode)
+      (insert "auto s = " text)
+      (my-test-cpp-config--type ";int x;")
+      (should (equal (buffer-string) (concat "auto s = " text ";\nint x;\n")))))
+  ;; 開始区切りが表示範囲外でも、本文の引用符は文字列を閉じない。
+  (with-temp-buffer
+    (c++-ts-mode)
+    (insert "auto s = R\"(a\n\"\n)\";")
+    (forward-line -1)
+    (narrow-to-region (point) (line-end-position))
+    (syntax-propertize (point-max))
+    (should (equal (syntax-after (point-min)) '(1))))
   ;; パーサーが無いときも構文表で判定し、通常の編集を続けられる。
   (with-temp-buffer
     (cl-letf (((symbol-function 'treesit-ready-p) (lambda (&rest _) nil)))
