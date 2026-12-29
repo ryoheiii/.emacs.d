@@ -4,24 +4,12 @@
 
 ;;; Code:
 
-;; 遅延ロード先とプラットフォーム固有定義をコンパイラへ伝える。
-(defvar w32-get-true-file-attributes)
-(defvar w32-pipe-read-delay)
-(defvar w32-pipe-buffer-size)
-(defvar w32-use-native-image-API)
 (declare-function face-remap-add-relative "face-remap")
 (declare-function face-remap-remove-relative "face-remap")
 
 ;;; 文字コード設定
 (set-language-environment "Japanese")
 (prefer-coding-system 'utf-8)
-(cond
- (IS-MAC
-  (when (coding-system-p 'utf-8-hfs)
-    (set-file-name-coding-system 'utf-8-hfs)
-    (setq locale-coding-system 'utf-8-hfs)))
- (IS-WINDOWS
-  (setq-default default-process-coding-system '(utf-8-unix . japanese-cp932-dos))))
 
 ;;; ファイル操作関連
 ;; backup と auto-save は var/backup/ へ隔離して有効化(保存先は early-init.el で設定済み)
@@ -190,17 +178,8 @@ idle 自動保存では光らせない。"
 (setq which-func-update-delay 1.0)
 ;; 入力待ちがある間は、再描画時の色付け処理を後回しにする。
 (setq redisplay-skip-fontification-on-input t)
-;;; OS 固有の最適化
-;; Windows のファイル情報取得とプロセス通信を調整する。
-(when IS-WINDOWS
-  (setq w32-get-true-file-attributes nil
-        w32-pipe-read-delay 0
-        w32-pipe-buffer-size (* 64 1024)))
-;; 参考: https://github.com/seagle0128/.emacs.d
-(when IS-WINDOWS
-  (setq w32-use-native-image-API t))
-(unless IS-MAC
-  (setq command-line-ns-option-alist nil))
+;; NS 専用の起動オプションを無効にする。
+(setq command-line-ns-option-alist nil)
 
 (provide '00-core)
 ;;; 00-core.el ends here

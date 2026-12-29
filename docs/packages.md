@@ -14,8 +14,7 @@ lockfile は、各パッケージで使う Git コミットを記録した一覧
 2. `make test` を実行する。
 3. `M-x straight-freeze-versions` で現在使っている版を lockfile に記録する。
 4. `git diff -- loads/straight/versions/default.el` で差分を確認する。現在の環境で無効なパッケージは一覧から消えるため、
-   その分だけ更新前の行を戻してからコミットする。対象は OS 別の `tr-emacs-ime-module`・`w32-ime.el`・`mozc`、
-   端末環境別の `xclip`・`emacs-corfu-terminal`・`popon` など。設定変更も同じコミットに含める。
+   その分だけ更新前の行を戻してからコミットする。対象は端末環境別の `xclip`・`emacs-corfu-terminal`・`popon` など。設定変更も同じコミットに含める。
 
 - パッケージを追加・削除したときも手順 3〜4 で lockfile を更新する。依存に組み込みパッケージが含まれるときは
   [組み込みパッケージの固定](#組み込みパッケージの固定) も確認する。
@@ -24,8 +23,8 @@ lockfile は、各パッケージで使う Git コミットを記録した一覧
   `undo-fu-session` は同じコミットを GitHub の Emacs Mirror から取得する。旧取得先のクローンでは
   更新時に straight からリモートの変更確認が出ることがある。
 - CI は lockfile のリビジョンを適用し、導入済みの repo と照合する。lockfile に無い repo と、repo が見つからない lockfile の
-  エントリは、どちらも失敗になる。OS 限定などで導入しないことがある repo は、`.github/workflows/test.yml` の
-  `LOCK_ALLOW_MISSING` と `.github/workflows/platform.yml` の `--allow-missing` へ追加する（名前は lockfile のキー）。
+  エントリは、どちらも失敗になる。端末環境によって導入しないことがある repo は、`.github/workflows/test.yml` の
+  `LOCK_ALLOW_MISSING` へ追加する（名前は lockfile のキー）。
 - パッケージを削除したり組み込みへ固定したときは、`.github/workflows/test.yml` の straight キャッシュキー（`straight-v<N>-`）の
   番号も上げる。旧キャッシュに残った repo が照合で失敗する。
 - 日常利用している `loads/straight/` では `M-x straight-thaw-versions` を実行しない（lockfile へ反映していない更新が巻き戻る）。

@@ -779,7 +779,6 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
 (ert-deftest my-test-audit-markdown-export-protects-source ()
   "Pandoc でも HTML のリンク先が元の Markdown なら変換前に止める。"
   :tags '(:audit)
-  (skip-unless (not (eq system-type 'windows-nt)))
   (require 'markdown-mode)
   (let* ((directory (make-temp-file "my-test-html-link-" t))
          (source (expand-file-name "document.md" directory))
@@ -1040,18 +1039,17 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
             (should (equal (my-markdown-export) output))
             (should (file-exists-p output))
             (should-not (buffer-modified-p))
-            (unless (eq system-type 'windows-nt)
-              (let ((target (expand-file-name "target.html" directory)))
-                (rename-file output target)
-                (make-symbolic-link target output)
-                (with-temp-file target (insert "更新前"))
-                (set-file-modes target #o640)
-                (should (equal (my-markdown-export) output))
-                (should (file-symlink-p output))
-                (should (= (file-modes target) #o640))
-                (with-temp-buffer
-                  (insert-file-contents target)
-                  (should (search-forward "本文" nil t)))))))
+            (let ((target (expand-file-name "target.html" directory)))
+              (rename-file output target)
+              (make-symbolic-link target output)
+              (with-temp-file target (insert "更新前"))
+              (set-file-modes target #o640)
+              (should (equal (my-markdown-export) output))
+              (should (file-symlink-p output))
+              (should (= (file-modes target) #o640))
+              (with-temp-buffer
+                (insert-file-contents target)
+                (should (search-forward "本文" nil t))))))
       (delete-directory directory t))))
 
 (ert-deftest my-test-audit-markdown-mdh-fallback ()
@@ -1186,8 +1184,7 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
   "同じ更新時刻・サイズでの差し替えや、新たなリンクを検出して変換を止める。"
   :tags '(:audit)
   (my-test-audit--markdown-replaced-output nil)
-  (unless (eq system-type 'windows-nt)
-    (my-test-audit--markdown-replaced-output t)))
+  (my-test-audit--markdown-replaced-output t))
 
 (ert-deftest my-test-audit-markdown-mdh-requires-file ()
   :tags '(:audit)
@@ -1410,7 +1407,7 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
     (enable-command 'ignore)
     (should-not (file-exists-p user-init-file))
     (should (file-exists-p custom-file))
-    (unless IS-WINDOWS (should (= (file-modes custom-file) #o600)))))
+    (should (= (file-modes custom-file) #o600))))
 
 (ert-deftest my-test-audit-deferred-storage-locations ()
   "ライブラリを実ロードしても、保存先が既定の場所へ戻らない。"
@@ -1438,7 +1435,7 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
       (should (equal (symbol-value (car entry)) (my-set-emacs (cdr entry)))))
     (let ((dir (my-set-cache "copilot-chat/")))
       (should (file-directory-p dir))
-      (unless IS-WINDOWS (should (= (file-modes dir) #o700))))))
+      (should (= (file-modes dir) #o700)))))
 
 (ert-deftest my-test-audit-native-cache-location ()
   "同期・非同期コンパイルの実生成物が、ともに var/cache に収まる。"

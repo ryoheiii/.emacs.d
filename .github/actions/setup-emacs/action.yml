@@ -1,5 +1,5 @@
 name: Emacs のセットアップ
-description: Linux と macOS で検証用の Emacs を導入する
+description: Linux で検証用の Emacs を導入する
 inputs:
   version:
     description: 検証する Emacs のバージョン

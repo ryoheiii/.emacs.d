@@ -138,9 +138,8 @@
   (skip-unless (my/copilot-available-p))
   (require 'copilot)
   (let* ((copilot-install-dir (make-temp-file "copilot-server-" t))
-         (windows (eq system-type 'windows-nt))
-         (name (if windows "test-server.exe" "test-server"))
-         (dir (if windows copilot-install-dir (file-name-concat copilot-install-dir "bin")))
+         (name "test-server")
+         (dir (file-name-concat copilot-install-dir "bin"))
          (file (file-name-concat dir name))
          (exec-path (list temporary-file-directory)))
     (unwind-protect

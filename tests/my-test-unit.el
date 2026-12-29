@@ -403,7 +403,6 @@
 (ert-deftest my-test-unit-runtime-migration-refuses-linked-entry ()
   "移行対象のリンクを勝手に付け替えたり、リンク先の内容を変更しない。"
   :tags '(:unit)
-  (skip-unless (not (eq system-type 'windows-nt)))
   (let ((root (make-temp-file "my-storage-link-" t)))
     (unwind-protect
         (progn
@@ -423,7 +422,6 @@
 (ert-deftest my-test-unit-runtime-migration-linked-parents ()
   "移行元と移行先の親にリンクがあれば参照先を変更しない。"
   :tags '(:unit)
-  (skip-unless (not (eq system-type 'windows-nt)))
   (let ((root (make-temp-file "my-storage-parent-" t)))
     (unwind-protect
         (progn
@@ -442,7 +440,6 @@
 (ert-deftest my-test-unit-runtime-preserves-unrelated-cache ()
   "未知のキャッシュと .cache のリンク先は移動・削除しない。"
   :tags '(:unit)
-  (skip-unless (not (eq system-type 'windows-nt)))
   (let ((root (make-temp-file "my-storage-cache-" t)))
     (unwind-protect
         (progn
@@ -460,9 +457,8 @@
 (ert-deftest my-test-unit-runtime-default-destinations ()
   "初回ロード前から、標準機能の保存先と一時領域を var 配下へ指定する。"
   :tags '(:unit)
-  (unless IS-WINDOWS
-    (dolist (dir (list my-temp-dir my-backup-dir my-history-dir my-cache-dir))
-      (should (zerop (logand (file-modes dir) #o077)))))
+  (dolist (dir (list my-temp-dir my-backup-dir my-history-dir my-cache-dir))
+    (should (zerop (logand (file-modes dir) #o077))))
   (dolist (entry '((project-list-file . "var/state/projects.eld")
                    (url-configuration-directory . "var/state/url/")
                    (url-cache-directory . "var/cache/url/")

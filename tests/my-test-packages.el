@@ -55,9 +55,8 @@
 (ert-deftest my-test-packages-mozc-input-method ()
   "本体のロード前から日本語入力を切り替えられる。"
   :tags '(:invariant)
-  (unless IS-WINDOWS
-    (should (assoc "japanese-mozc" input-method-alist))
-    (should (commandp 'mozc-mode))))
+  (should (assoc "japanese-mozc" input-method-alist))
+  (should (commandp 'mozc-mode)))
 
 (ert-deftest my-test-packages-prescient-first-sort ()
   "アイドル待ちを挟まなくても、初回の整列で保存済み履歴を使う。"
