@@ -159,18 +159,13 @@ DEFAULT は編集可能な初期入力。LSP-P が non-nil なら Global の不�
 カーソル位置の LSP 検索を妨げない。"
   (let* ((candidates
           (condition-case err
-              (if (and lsp-p
-                       (or (not (executable-find "global" t))
-                           (not (my/gtags--db-configured-p))))
-                  (list default)
+              (when (or (not lsp-p)
+                        (and (executable-find "global" t) (my/gtags--db-configured-p)))
                 (my/gtags--candidates flag))
             ((user-error file-error)
-             (if lsp-p
-                 (progn
-                   (message "Global の補完を利用できません: %s"
-                            (error-message-string err))
-                   (list default))
-               (signal err)))))
+             (unless lsp-p (signal err))
+             (message "Global の補完を利用できません: %s" (error-message-string err))
+             nil)))
          ;; 古い GTAGS に元の名前が無くても、RET で別名を選んでしまわない。
          (candidates (if (and lsp-p (not (member default candidates)))
                          (cons default candidates)

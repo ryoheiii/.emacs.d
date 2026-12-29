@@ -2250,13 +2250,15 @@ CODE が nil ならタイムアウトと同じく code 無しにする。"
   :tags '(:cpp-config)
   (my-test-cpp-config--with-lsp-stubs t
       `((:textDocument/prepareCallHierarchy
-         . [,(append (my-test-cpp-config--lsp-item "callee" 0 26) (list :uri uri))])
+         . [,(append (my-test-cpp-config--lsp-item "callee" 0 26) (list :uri uri))
+            ,(append (my-test-cpp-config--lsp-item "other" 1 33) (list :uri uri))])
         (:callHierarchy/incomingCalls
          . [(:from ,(append (my-test-cpp-config--lsp-item "caller" 1 33) (list :uri uri))
             :fromRanges [(:start (:line 1 :character 22) :end (:line 1 :character 28))])]))
     (my/lsp-find-callers)
     (should (equal (mapcar #'car requests)
                    '(:callHierarchy/incomingCalls :textDocument/prepareCallHierarchy)))
+    (should (equal (plist-get (plist-get (cadar requests) :item) :name) "callee"))
     (should (= (length shown) 1))
     (let* ((item (car shown))
            (summary (substring-no-properties (xref-item-summary item)))

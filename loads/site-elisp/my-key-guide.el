@@ -12,6 +12,7 @@
 (declare-function marginalia-annotate-binding "marginalia" (candidate))
 (declare-function marginalia-annotate-command "marginalia" (candidate))
 (declare-function marginalia-annotate-function "marginalia" (candidate))
+(declare-function transient-suffix-put "transient" (prefix loc prop value))
 
 (defvar my/key-guide-commands
   '(("ファイルを開く" . find-file)
@@ -65,6 +66,13 @@
   (or (car (rassq command my/key-guide-commands))
       (car (rassq command my/key-guide--cpp-commands))
       (gethash command my/key-guide--description-table)))
+
+(defun my/key-guide-set-menu-descriptions (menu entries)
+  "MENU に ENTRIES の (項目 . 説明文または辞書を引くコマンド名) を設定する。"
+  (declare (indent 1))
+  (pcase-dolist (`(,key . ,label) entries)
+    (transient-suffix-put menu key :description
+                          (if (stringp label) label (my/key-guide-description label)))))
 
 (defun my/key-guide-annotate-command (candidate)
   "M-x の CANDIDATE に、キーと日本語の説明を添える。"

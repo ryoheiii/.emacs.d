@@ -5,21 +5,13 @@
 ;;; Code:
 
 ;;; Org の表示とタスク管理
-;; org-mode は tab-width 8 を前提にする（構造化テキストの桁がずれる）。
-;; 一方 19-language-modes.el の `my/text-mode-setup' は text-mode 派生へ
-;; tab-width 2 を設定し、org-mode もその対象になる。org 側で 8 へ戻す。
-(defun my/org-mode-setup ()
-  "Org モード用の設定。text-mode 側で変更された `tab-width' を org の前提へ戻す。"
-  (setq tab-width 8))
-
 (use-package org
   :straight nil
   :functions (org-link-set-parameters
               org-docview-open org-docview-export org-docview-store-link
               org-gnus-open org-gnus-store-link org-eww-open
               my/org-docview-store-link my/org-gnus-store-link)
-  :hook ((org-mode . visual-line-mode)   ; 表示上の折り返し（改行文字は挿入しない）
-         (org-mode . my/org-mode-setup))
+  :hook (org-mode . visual-line-mode)    ; 表示上の折り返し（改行文字は挿入しない）
   :defer t
   :custom
   (org-return-follows-link t)            ; Returnキーでリンク先を開く
