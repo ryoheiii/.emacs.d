@@ -81,14 +81,16 @@ clangd に計算を打ち切らせる (`:cancel-on-quit' はタイムアウト�
    (lambda () (my/lsp-nav--raw-request method params))))
 
 (defun my/lsp-nav--prepare (what capability method)
-  "カーソル位置で prepare METHOD を実行し、階層アイテムのリストを返す.
+  "カーソル位置で prepare METHOD を実行し、先頭の階層アイテムを返す。
 WHAT は利用者向けの機能名、CAPABILITY はサーバーに要る capability。"
   (unless (my/gtags--lsp-p)
     (user-error "%s は LSP (clangd) 管理下のバッファでのみ使えます" what))
   (unless (my/lsp-nav--protect what (lambda () (eglot-server-capable capability)))
     (user-error "LSP サーバーが %s に対応していません" what))
-  (or (append (my/lsp-nav--request method (eglot--TextDocumentPositionParams)) nil)
-      (user-error "カーソル位置に %s の対象がありません" what)))
+  (let ((items (my/lsp-nav--request method (eglot--TextDocumentPositionParams))))
+    (when (seq-empty-p items)
+      (user-error "カーソル位置に %s の対象がありません" what))
+    (seq-first items)))
 
 ;;; xref 変換
 
@@ -128,8 +130,8 @@ LSP 管理下なら clangd の callHierarchy/incomingCalls を使い、呼び出
   (interactive "P")
   (if (or prefix (not (my/gtags--lsp-p)))
       (my/gtags-find-references prefix)
-    (let* ((item (car (my/lsp-nav--prepare "呼び出し元" :callHierarchyProvider
-                                           :textDocument/prepareCallHierarchy)))
+    (let* ((item (my/lsp-nav--prepare "呼び出し元" :callHierarchyProvider
+                                      :textDocument/prepareCallHierarchy))
            (calls (my/lsp-nav--request :callHierarchy/incomingCalls (list :item item))))
       (my/lsp-nav--show
        "呼び出し元"
@@ -148,8 +150,8 @@ LSP 管理下なら clangd の callHierarchy/incomingCalls を使い、呼び出
 clangd は 20 以降で callHierarchy/outgoingCalls に対応する。それより前の版では
 サーバー未対応のエラーになる。"
   (interactive)
-  (let* ((item (car (my/lsp-nav--prepare "呼び出し先" :callHierarchyProvider
-                                         :textDocument/prepareCallHierarchy)))
+  (let* ((item (my/lsp-nav--prepare "呼び出し先" :callHierarchyProvider
+                                    :textDocument/prepareCallHierarchy))
          (calls (my/lsp-nav--request :callHierarchy/outgoingCalls (list :item item))))
     (my/lsp-nav--show
      "呼び出し先"
@@ -167,8 +169,8 @@ clangd は 20 以降で callHierarchy/outgoingCalls に対応する。それよ�
   "カーソル位置の型の直接の基底と派生を一覧する (LSP のみ).
 要約の先頭に [基底] / [派生] を付ける。多段は移動先で再実行する。"
   (interactive)
-  (let ((item (car (my/lsp-nav--prepare "型階層" :typeHierarchyProvider
-                                        :textDocument/prepareTypeHierarchy))))
+  (let ((item (my/lsp-nav--prepare "型階層" :typeHierarchyProvider
+                                   :textDocument/prepareTypeHierarchy)))
     (my/lsp-nav--show
      "基底・派生"
      (my/lsp-nav--collect
