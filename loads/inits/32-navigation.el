@@ -133,14 +133,10 @@
         (breadcrumb-local-mode 1))
       (setq my/breadcrumb-auto-enabled t)
       (add-hook 'after-change-functions #'my/breadcrumb-stop-if-large nil t)))
-  ;; ts モードは c-mode/c++-mode のフックを継承しないため個別に登録する
   :config
   (require 'my-breadcrumb)
   (advice-add 'breadcrumb--ipath-plain :before #'my/breadcrumb-build-plain-cache)
-  :hook ((c-mode      . my/breadcrumb-cc-setup)
-         (c++-mode    . my/breadcrumb-cc-setup)
-         (c-ts-mode   . my/breadcrumb-cc-setup)
-         (c++-ts-mode . my/breadcrumb-cc-setup)
+  :hook (((c-mode c++-mode c-ts-mode c++-ts-mode) . my/breadcrumb-cc-setup)
          (breadcrumb-local-mode . my/breadcrumb-manual-toggle)))
 
 ;;; スペルチェック関連

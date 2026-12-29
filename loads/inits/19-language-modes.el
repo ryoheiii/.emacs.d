@@ -22,12 +22,8 @@
   ;; ts モードは c-mode/c++-mode のフックを継承しないため個別に登録する
   ;; (ts モードの hideshow は treesit-major-mode-setup が list thing で設定する。
   ;;  hs-special-modes-alist は 31.1 で obsolete)
-  :hook ((c-mode          . hs-minor-mode)
-         (c++-mode        . hs-minor-mode)
-         (c-ts-mode       . hs-minor-mode)
-         (c++-ts-mode     . hs-minor-mode)
-         (emacs-lisp-mode . hs-minor-mode)
-         (lisp-mode       . hs-minor-mode)))
+  :hook ((c-mode c++-mode c-ts-mode c++-ts-mode emacs-lisp-mode lisp-mode)
+         . hs-minor-mode))
 
 ;;;; Outline - 関数単位の折りたたみと一覧 (hideshow と併用)
 ;; treesit 連動の見出し (関数定義。述語は my/c-ts-outline-predicate) が取れる ts モード
@@ -42,8 +38,7 @@
 ;; invisible 'outline) は独立した overlay 層で、両方で隠した領域は片方の show では開かない。
 (use-package outline
   :straight nil
-  :hook ((c-ts-mode   . outline-minor-mode)
-         (c++-ts-mode . outline-minor-mode))
+  :hook ((c-ts-mode c++-ts-mode) . outline-minor-mode)
   :bind (("<f9>" . my/outline-cycle-dwim))
   ;; :bind から参照する関数は :preface で定義する (:init だと多重定義警告が出る)
   :preface
@@ -188,8 +183,7 @@ cc-mode に留まる。c-ts-mode.el はロード時に `treesit-major-mode-remap
   ;; use-package はバイトコンパイル時にパッケージを先読みする。参照は my-c-ts-edit.el の
   ;; 宣言で解決できるため、treesit.el を含む先読みも止める。
   :no-require t
-  :hook ((c-ts-mode   . my/c-ts-mode-setup)
-         (c++-ts-mode . my/c-ts-mode-setup))
+  :hook ((c-ts-mode c++-ts-mode) . my/c-ts-mode-setup)
   :custom
   (c-ts-indent-offset 4)
   (c-ts-mode-indent-style 'k&r)
