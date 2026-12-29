@@ -319,11 +319,22 @@
   :tags '(:tty-live)
   (my-test-plugins-live--fixture
     (should (= (call-process "git" nil nil nil "init" "-q" directory) 0))
-    (let ((source (expand-file-name "main.txt" directory)))
+    (let ((source (expand-file-name "src/main.txt" directory)))
+      (make-directory (file-name-directory source))
       (write-region "tree fixture\n" nil source nil 'silent)
       (find-file source)
       (unwind-protect
           (progn
+            ;; 間接バッファでも元ファイルをコピーし、ツリーでその位置まで開く。
+            (switch-to-buffer (clone-indirect-buffer nil nil))
+            (let ((interprogram-cut-function nil) (kill-ring nil) (kill-ring-yank-pointer nil))
+              (execute-kbd-macro (kbd "C-c 0"))
+              (should (equal (car kill-ring) "main.txt")))
+            (execute-kbd-macro (kbd "<f8>"))
+            (should (string-match-p "main.txt" (buffer-string)))
+            (execute-kbd-macro (kbd "<f8>"))
+            (should (buffer-base-buffer))
+            (switch-to-buffer (buffer-base-buffer))
             (execute-kbd-macro (kbd "<f8>"))
             (should (neo-global--window-exists-p))
             (should (derived-mode-p 'neotree-mode))

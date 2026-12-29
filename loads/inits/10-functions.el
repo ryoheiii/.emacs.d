@@ -36,15 +36,15 @@
 (defun my/copy-file-path ()
   "現在のファイルの絶対パスをキルリングへ保存し、ミニバッファに表示する。"
   (interactive)
-  (when buffer-file-name
-    (my/copy-to-clipboard-and-message (file-truename buffer-file-name)
+  (when-let* ((file (buffer-file-name (buffer-base-buffer))))
+    (my/copy-to-clipboard-and-message (file-truename file)
                                       "ファイルの絶対パスをコピーしました")))
 
 (defun my/copy-file-name ()
   "現在のファイル名をキルリングへ保存し、ミニバッファに表示する。"
   (interactive)
-  (when buffer-file-name
-    (my/copy-to-clipboard-and-message (file-name-nondirectory buffer-file-name)
+  (when-let* ((file (buffer-file-name (buffer-base-buffer))))
+    (my/copy-to-clipboard-and-message (file-name-nondirectory file)
                                       "ファイル名をコピーしました")))
 
 ;;; ウィンドウ管理

@@ -383,15 +383,18 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
 
 (ert-deftest my-test-audit-copy-format-and-clipboard ()
   :tags '(:audit)
-  (let ((buffer-file-name "/tmp/test-%s.c") (kill-ring nil) copied
-        (select-enable-clipboard t))
-    (let ((interprogram-cut-function (lambda (text &optional _) (setq copied text))))
-      (my/copy-file-name)
-      (should (equal (car kill-ring) "test-%s.c"))
-      (should (equal copied "test-%s.c"))
-      (cl-letf (((symbol-function 'file-truename) (lambda (_) "/tmp/real-%s.c")))
-        (should (string-suffix-p "/tmp/real-%s.c" (my/copy-file-path)))
-        (should (equal copied "/tmp/real-%s.c"))))))
+  (with-temp-buffer
+    (setq buffer-file-name "/tmp/test-%s.c")
+    (dolist (view (list (current-buffer) (clone-indirect-buffer nil nil)))
+      (with-current-buffer view
+        (let* ((kill-ring nil) copied (select-enable-clipboard t)
+               (interprogram-cut-function (lambda (text &optional _) (setq copied text))))
+          (my/copy-file-name)
+          (should (equal (car kill-ring) "test-%s.c"))
+          (should (equal copied "test-%s.c"))
+          (cl-letf (((symbol-function 'file-truename) (lambda (_) "/tmp/real-%s.c")))
+            (should (string-suffix-p "/tmp/real-%s.c" (my/copy-file-path)))
+            (should (equal copied "/tmp/real-%s.c"))))))))
 
 (ert-deftest my-test-audit-package-candidates ()
   :tags '(:audit)
