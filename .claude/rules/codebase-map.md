@@ -1,6 +1,5 @@
 ---
-description: Emacs 設定の起動順、ディレクトリ責務、パス構築規約を定義する
-globs: ["early-init.el", "init.el", "loads/**/*.el"]
+paths: ["early-init.el", "init.el", "loads/**/*.el"]
 ---
 
 # コードベース構成
