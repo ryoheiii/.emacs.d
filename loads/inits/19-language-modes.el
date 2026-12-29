@@ -198,12 +198,13 @@ cc-mode に留まる。c-ts-mode.el はロード時に `treesit-major-mode-remap
   :mode (("\\.txt\\'" . text-mode)
          ("\\.tmp\\'" . text-mode))
   :hook (text-mode . my/text-mode-setup)
-  :config
+  :preface
   (defun my/text-mode-setup ()
     "テキストモード用の設定。ただし markdown-mode では適用しない。"
     (unless (derived-mode-p 'markdown-mode)
+      ;; Org は見出しや表の桁揃えにタブ幅 8 を前提とする。
       (setq indent-tabs-mode nil
-            tab-width 2)
+            tab-width (if (derived-mode-p 'org-mode) 8 2))
       (subword-mode 1)))) ; CamelCase の大文字境界で単語移動
 
 (provide '19-language-modes)

@@ -394,15 +394,19 @@
         (should-not (string-match-p "priorsection\\|nextsection" (buffer-string)))))))
 
 (ert-deftest my-test-editing-live-markdown-and-org ()
-  "Markdown の挿入と Org の見出し・TODO 遷移を実キーで確認する。"
+  "テキストのタブ幅、Markdown の挿入、Org の見出し・TODO 遷移を確認する。"
   :tags '(:tty-live)
   (my-test-editing-live--fixture
+    (text-mode)
+    (should (= tab-width 2))
     (markdown-mode)
     (execute-kbd-macro "# Heading\n\n")
     (execute-kbd-macro (kbd "C-c TAB"))
     (should (string-suffix-p "    " (buffer-string)))
     (erase-buffer)
     (org-mode)
+    (should (= tab-width 8))
+    (should (and subword-mode visual-line-mode))
     (execute-kbd-macro "* TODO Task\nbody\n** Child\ntext\n")
     (execute-kbd-macro (kbd "M-< C-c C-t d"))
     (should (string-prefix-p "* DONE Task" (buffer-string)))
