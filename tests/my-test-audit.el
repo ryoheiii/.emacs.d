@@ -631,6 +631,8 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
         (should flyspell-mode)
         (insert-char ?a 3001)
         (should-not flyspell-mode)
+        (should-not (bound-and-true-p my/flyspell-auto-enabled))
+        (should-not (memq #'my/flyspell-stop-auto-on-growth after-change-functions))
         ;; 縮小だけでは、編集のたびに辞書を再起動しない。
         (erase-buffer)
         (should-not flyspell-mode)))))
