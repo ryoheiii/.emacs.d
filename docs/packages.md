@@ -1,86 +1,63 @@
 <!-- -*- gfm -*- -->
 # パッケージ管理
 
-パッケージは [straight.el](https://github.com/radian-software/straight.el) で管理する（`package.el` は無効）。
-各パッケージの Git リポジトリ（以下 repo）は `loads/straight/repos/`、ビルド成果物は `loads/straight/build/` にあり、
-`loads/straight/` のうち Git で管理するのは lockfile（`loads/straight/versions/default.el`）だけ。
+通常は Emacs を起動するだけで、[straight.el](https://github.com/radian-software/straight.el) が不足分を取得します。
+各パッケージの版は [lockfile](../loads/straight/versions/default.el) に Git のコミットとして記録しています。
 
-lockfile は、各パッケージで使う Git コミットを記録した一覧。別の環境や CI でも同じ版を使うために保存する。
-「更新」は新しいソースを取得すること、「リビルド」は取得済みのソースから Emacs が使うファイルを作り直すことを指す。
-
-## 更新と lockfile
-
-1. `M-x straight-pull-all` で全パッケージの新しいソースを取得する。
-2. `make test` を実行する。
-3. `M-x straight-freeze-versions` で現在使っている版を lockfile に記録する。
-4. `git diff -- loads/straight/versions/default.el` で差分を確認する。現在の環境で無効なパッケージは一覧から消えるため、
-   その分だけ更新前の行を戻してからコミットする。対象は端末環境別の `xclip`・`emacs-corfu-terminal`・`popon` など。設定変更も同じコミットに含める。
-
-- パッケージを追加・削除したときも手順 3〜4 で lockfile を更新する。依存に組み込みパッケージが含まれるときは
-  [組み込みパッケージの固定](#組み込みパッケージの固定) も確認する。
-- 更新は Copilot が有効な環境（Node.js あり）で行う。
-- Mozc の初回取得では Git 履歴を固定コミットのみに絞る。既存のクローンはそのまま使う。
-  `undo-fu-session` は同じコミットを GitHub の Emacs Mirror から取得する。旧取得先のクローンでは
-  更新時に straight からリモートの変更確認が出ることがある。
-- CI は lockfile のリビジョンを適用し、導入済みの repo と照合する。lockfile に無い repo と、repo が見つからない lockfile の
-  エントリは、どちらも失敗になる。端末環境によって導入しないことがある repo は、`.github/workflows/test.yml` の
-  `LOCK_ALLOW_MISSING` へ追加する（名前は lockfile のキー）。
-- パッケージを削除したり組み込みへ固定したときは、`.github/workflows/test.yml` の straight キャッシュキー（`straight-v<N>-`）の
-  番号も上げる。旧キャッシュに残った repo が照合で失敗する。
-- 日常利用している `loads/straight/` では `M-x straight-thaw-versions` を実行しない（lockfile へ反映していない更新が巻き戻る）。
-  lockfile との照合は `make check-lockfile STRAIGHT_DIR=<隔離した straight>` で行う（[テスト](testing.md#ターゲット一覧)）。
+[オフラインで使う](#アーカイブと復元) · [ビルドし直す](#手動リビルド) · [版を更新する](#更新と-lockfile)
 
 ## アーカイブと復元
 
-GitHub へ到達できない環境へパッケージを持ち込むときに使う。手順は README の
-[GitHub へ到達できない環境](../README.md#github-へ到達できない環境)。ここでは `--extract-package` の挙動と失敗時の復旧を書く。
+ネットワークに接続できないマシンへ、別のマシンで取得したパッケージを移せます。
+両方のマシンで同じ版の設定を `~/.emacs.d` に用意し、そのディレクトリで作業します。
 
-- `loads/` 自体がシンボリックリンクなら、リンク先のパッケージを守るため `--extract-package` と `--clean-all` は処理前に中止する。アーカイブの作成はできる。
-- 作成・復元には `straight/repos/` とその下の `straight.el/` が実ディレクトリ、`straight.el/bootstrap.el` と
-  `straight/versions/default.el` が空でない通常ファイルとして必要。欠落やリンクを検出したら、置き換え前に中止する。
-  復元時はアーカイブ内の `straight/` と `straight/versions/` がリンクの場合も中止する。各パッケージ内部のリンクは保持する。
-- `--extract-package` はアーカイブを展開して検証した後、既存の `loads/straight/` を `loads/straight.bak` へ退避して配置し、
-  `var/cache/eln-cache/` を破棄する。続けて設定を読み込んで全パッケージをリビルドし、成功したら `loads/straight.bak` を削除する。
-- 設定の読み込みエラー（`custom/custom.el` や `loads/inits/99-private.el` のものを含む）があるとリビルドを始めずに中止する。
-- リビルドに失敗すると `loads/straight.bak` が残り、残っている間は `--extract-package` を再実行できない。
-  元の状態へ戻すには次を実行する。
+### 接続できるマシンで準備する
 
-  ```sh
-  rm -rf ~/.emacs.d/loads/straight && mv ~/.emacs.d/loads/straight.bak ~/.emacs.d/loads/straight
-  ```
+1. `emacs -nw` で一度起動して終了します。移行先と端末の子フレーム対応、Node.js の有無、[Copilot 設定](../README.md#copilot-の有効と無効)をそろえます。
+   移行先で `DISPLAY` を使う場合は、作成元でも起動前に `DISPLAY` を設定して `xclip` パッケージを取得します。
+2. `./emacs-setup.sh --packing-package` を実行します。
+3. 生成された `package.tar.gz` を移行先の `~/.emacs.d/` にコピーします。
 
-- `var/state/`、`var/backup/`、tree-sitter 文法、Copilot language server は消さない。`--clean` はこれらも削除するため、
-  復旧作業の前には実行しない（[クリーンアップ](../README.md#クリーンアップ)）。
+アーカイブには `loads/straight/repos/` **全体**と lockfile が入ります。ビルド結果や clangd、tree-sitter 文法、Node.js、Copilot サーバーは含みません。
+
+### 移行先で復元する
+
+1. `emacs --version` で 31.1 以上を確認します。必要な[外部ツール](../README.md#外部ツール)は別途用意します。
+2. 移行先に Node.js があり、アーカイブに Copilot がなければ、`custom/custom.el` に `(setq my/copilot-enabled nil)` と書きます。不足分のダウンロードを防ぐためです。
+3. Emacs をすべて終了します。**既存の `loads/straight/` は lockfile ごと置き換わる**ので、残したい変更を別の場所に保存します。
+4. `./emacs-setup.sh --extract-package` を実行し、成功したら `emacs -nw` で起動します。
+
+復元時に `var/cache/eln-cache/` を消して全パッケージをビルドし直します。成功すると退避した旧版は削除されます。履歴やバックアップは残ります。
+
+### 復元に失敗したら
+
+**`--clean` は実行しないでください。** まずエラーに表示されたファイルを確認します。
+`loads/` がシンボリックリンクの場合や、アーカイブに `straight.el/bootstrap.el` や lockfile がない場合は置き換え前に止まります。
+
+置き換え後のビルドに失敗した場合は、Emacs を終了したまま `loads/straight.bak` の有無を確認します。
+
+- **ある場合**は元のパッケージがそこに残っています。新しい `loads/straight/` を未使用の別名に移し、`loads/straight.bak` を `loads/straight` に戻します。`.bak` が残ったままでは再実行できません。
+- **ない場合**は退避した旧版がありません。今あるファイルは消さず、個人設定の読み込みエラーやアーカイブの不足を解消してから再試行します。
 
 ## 手動リビルド
 
-全パッケージのビルド成果物を作り直すときに使う（`--extract-package` は内部で実行するため不要）。`~/.emacs.d` で次を実行する。
+Emacs でパッケージのソースを保存した場合や `M-x straight-pull-all` で更新した場合は、次回起動時に変更分だけビルドされます。
+シェルから `loads/straight/repos/` の中を Git で変更したときは `M-x straight-check-all` で変更を検出します。
+全パッケージを作り直すには `M-x straight-rebuild-all` を実行し、Emacs を再起動します。
 
-```sh
-emacs --batch --eval "(setq user-emacs-directory \"$HOME/.emacs.d\")" \
-  -l early-init.el -l init.el -f straight-rebuild-all
-```
+## 更新と lockfile
 
-Emacs 内からは `M-x straight-rebuild-all`。リビルドで新たに生成されたファイルは、Emacs を再起動するまで読み込まれない。
+1. Node.js と Copilot が有効な環境で `M-x straight-pull-all` を実行し、Emacs を終了します。
+2. `~/.emacs.d` で `make test STRAIGHT_DIR="$HOME/.emacs.d/loads/straight"` を実行し、更新した版を[テスト](testing.md#ターゲット一覧)します。
+3. Emacs を起動し、`M-x straight-freeze-versions` で現在の版を記録します。
+4. `git diff -- loads/straight/versions/default.el` を確認します。環境の違いだけで消えた `xclip`、`emacs-corfu-terminal`、`popon` などの行を戻してから、設定変更と一緒にコミットします。
 
-パッケージのソース変更は、Emacs でパッケージのファイルを保存したときと `straight-pull-all` の実行時に straight が自動で記録し、
-次の起動時にそのパッケージだけをリビルドする。`straight-thaw-versions` でリビジョンを戻したときや、シェルから `loads/straight/repos/` で
-`git` コマンドを実行したときは記録されないため、`M-x straight-check-all` で変更を検出して変更分だけをリビルドする。
+パッケージの追加・削除でも手順 3、4 を行います。環境によって導入しないものは [CI 設定](../.github/workflows/test.yml) の `LOCK_ALLOW_MISSING` に指定します。
+削除や組み込み版への切り替えでは、古いキャッシュが残らないよう `straight-v<N>-` の番号も上げます。
 
-## 組み込みパッケージの固定
+版の確認だけなら `make check-lockfile` を使います。普段の環境で `M-x straight-thaw-versions` を実行すると、記録していない更新が巻き戻ります。
 
-`use-package` と、その依存先の `bind-key` は Emacs 同梱版を使う。外部パッケージの管理は引き続き straight が担当する。
-straight は、組み込みで足りるパッケージでも取得方法の指定（レシピ）があれば
-repo をクローンし、Emacs はそのクローン版を組み込み版より優先して読み込む。
-次の依存は `straight-override-recipe` で組み込み版（`:type built-in`）に固定している。固定したパッケージは lockfile に載らない。
+### 組み込みパッケージの固定
 
-| パッケージ | 配置 | 依存元 |
-|---|---|---|
-| `compat`、`seq` | `init.el` | vertico、corfu、consult、magit など |
-| `transient` | `init.el` | magit、copilot-chat |
-| `project` | `loads/inits/32-navigation.el` | breadcrumb |
-| `org`、`jsonrpc`、`track-changes` | `loads/inits/35-copilot.el` | copilot、copilot-chat |
-
-複数のモジュールで使う依存は `init.el` で先に固定する。Copilot 専用の依存は Copilot が有効なときだけ固定する。
-`editorconfig` は外部版を使う。Emacs 31.1 同梱版では Copilot が C/C++ の tree-sitter モードで字下げ幅を取得できず、タブ幅を使ってしまう。
-追加したパッケージが、表の依存について組み込み版より新しい版を要求するときは、この表と固定を見直す。
+`use-package`、`bind-key`、`compat`、`seq`、`transient`、`project`、`org`、`jsonrpc`、`track-changes` は Emacs 同梱版を使うため、lockfile に載りません。
+`editorconfig` は外部版を使います。Emacs 31.1 同梱版では、Copilot が C/C++ の tree-sitter モードで字下げ幅を正しく取得できないためです。
