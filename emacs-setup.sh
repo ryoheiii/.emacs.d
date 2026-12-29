@@ -1218,15 +1218,10 @@ uninstall_emacs() {
     echo "Emacs uninstallation complete."
 }
 
-##### 再作成できるキャッシュと一時ファイルだけの削除 #####
-clean_cache() {
-    # state・backup・packages には触れない。Emacs を終了してから実行する。
-    if [ -L "$VAR_DIR" ]; then
-        echo "Skipping $VAR_DIR (symlink)." >&2
-        return
-    fi
+# 利用者が保存先を変更している場合は、リンク自体も参照先も残す。
+remove_generated_directories() {
     local directory
-    for directory in "$VAR_DIR/cache" "$VAR_DIR/tmp"; do
+    for directory in "$@"; do
         if [ -L "$directory" ]; then
             echo "Skipping $directory (symlink)." >&2
         elif [ -d "$directory" ]; then
@@ -1234,31 +1229,24 @@ clean_cache() {
             rm -rf "${directory:?}"
         fi
     done
+}
+
+##### 再作成できるキャッシュと一時ファイルだけの削除 #####
+clean_cache() {
+    # state・backup・packages には触れない。Emacs を終了してから実行する。
+    if [ -L "$VAR_DIR" ]; then
+        echo "Skipping $VAR_DIR (symlink)." >&2
+        return
+    fi
+    remove_generated_directories "$VAR_DIR/cache" "$VAR_DIR/tmp"
     echo "Emacs cache cleanup complete."
 }
 
 ##### Emacs クリーンアップ（パッケージを除外） #####
 clean() {
     echo "Cleaning Emacs auto created files (excluding packages)..."
-    # var/ を別の場所へ symlink している構成では、リンクは利用者が意図して張ったものと
-    # みなし削除しない（rm -rf は参照先を辿らずリンク自体を消し、配置が黙って元に戻る）。
-    if [ -L "$VAR_DIR" ]; then
-        echo "Skipping $VAR_DIR (symlink)." >&2
-    elif [ -d "$VAR_DIR" ]; then
-        echo "Removing $VAR_DIR ..."
-        rm -rf "$VAR_DIR"
-    fi
-    # early-init.el を読まない emacs --batch は startup-redirect-eln-cache を
-    # 通らないため、既定の $EMACS_DIR/eln-cache/ へ書く。本設定の正規の保存先は
-    # var/cache/eln-cache/ なので、置き場所の誤りとしてここで回収する。
-    # symlink は利用者が意図して張ったものとみなし、削除せず残す
-    # （rm -rf は参照先を辿らずリンク自体を消すため、黙って消すと復旧できない）。
-    if [ -L "$STRAY_ELN_DIR" ]; then
-        echo "Skipping $STRAY_ELN_DIR (symlink)." >&2
-    elif [ -d "$STRAY_ELN_DIR" ]; then
-        echo "Removing $STRAY_ELN_DIR ..."
-        rm -rf "${STRAY_ELN_DIR:?}"
-    fi
+    # early-init.el を省いた一括実行で直下にできた eln-cache/ も回収する。
+    remove_generated_directories "$VAR_DIR" "$STRAY_ELN_DIR"
     cleanup_clangd old
     echo "Emacs clean complete."
 }
