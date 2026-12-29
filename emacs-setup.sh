@@ -1473,11 +1473,10 @@ extract_package() (
     local cache_dir
     for cache_dir in "$VAR_DIR/cache/eln-cache" "$VAR_DIR/package/eln-cache" "$VAR_DIR/packages/eln-cache"; do
         # 末端だけでなく var とその直下のリンクも越えて削除しない。
-        if [ -L "$VAR_DIR" ] || [ -L "${cache_dir%/*}" ] || [ -L "$cache_dir" ]; then
+        if [ -L "$VAR_DIR" ] || [ -L "${cache_dir%/*}" ]; then
             echo "Skipping $cache_dir (symlink)." >&2
-        elif [ -d "$cache_dir" ]; then
-            echo "Removing $cache_dir ..."
-            rm -rf "${cache_dir:?}"
+        else
+            remove_generated_directories "$cache_dir"
         fi
     done
 
