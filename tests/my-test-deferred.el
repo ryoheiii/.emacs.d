@@ -14,18 +14,17 @@
 (ert-deftest my-test-deferred-mozc-config-home ()
   "Mozc の初回ロード時に未作成の XDG 設定先を用意する。"
   :tags '(:deferred)
-  (when IS-LINUX
-    (let* ((process-environment (copy-sequence process-environment))
-           (root (make-temp-file "my-test-mozc-" t))
-           (config (expand-file-name "config" root)))
-      (unwind-protect
-          (progn
-            (setenv "XDG_CONFIG_HOME" config)
-            (should-not (featurep 'mozc))
-            (require 'mozc)
-            (should (file-directory-p config))
-            (should (zerop (logand #o077 (file-modes config)))))
-        (delete-directory root t)))))
+  (let* ((process-environment (copy-sequence process-environment))
+         (root (make-temp-file "my-test-mozc-" t))
+         (config (expand-file-name "config" root)))
+    (unwind-protect
+        (progn
+          (setenv "XDG_CONFIG_HOME" config)
+          (should-not (featurep 'mozc))
+          (require 'mozc)
+          (should (file-directory-p config))
+          (should (zerop (logand #o077 (file-modes config)))))
+      (delete-directory root t))))
 
 (ert-deftest my-test-deferred-recentf-idle-save ()
   "最近使ったファイルの保存は有効な間だけ一つ予約する。"

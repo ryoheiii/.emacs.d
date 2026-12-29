@@ -26,12 +26,6 @@
         file-name-handler-alist nil)
   (add-hook 'after-init-hook #'my/restore-file-name-handlers -90))
 
-;;; 定数
-;;;; OS判定用定数
-(defconst IS-MAC (eq system-type 'darwin))
-(defconst IS-LINUX (memq system-type '(gnu gnu/linux gnu/kfreebsd berkeley-unix)))
-(defconst IS-WINDOWS (memq system-type '(cygwin windows-nt ms-dos)))
-
 ;;; 自動生成ファイル関連制御
 ;;;; Emacs の各種ディレクトリとファイルパスの設定
 (defvar my-emacs-dir    (expand-file-name user-emacs-directory))
@@ -256,7 +250,7 @@
 ;; 既定値 (find-at-startup find-when-checking only-once) は起動経路で find(1) を発行し、
 ;; loads/straight/repos 配下を同期走査するため、リポジトリ規模に比例して入力がブロックされる
 ;; (実測: 26,170 ファイル / 1.9 GB を 0.43〜1.94 秒。コールドキャッシュではさらに伸びる)。
-;; check-on-save は before-save-hook で変更を記録する方式で、straight.el が Windows で使う既定でもある。
+;; check-on-save は before-save-hook で変更を記録する方式。
 ;; find-when-checking は残すため、M-x straight-check-all による手動の全走査は従来どおり使える。
 ;; bootstrap.el が本変数を見て straight-live-modifications-mode を切り替えるので、
 ;; 必ず bootstrap のロードより前に設定する。

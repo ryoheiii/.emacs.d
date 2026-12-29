@@ -20,20 +20,18 @@
   "ロードだけでなく、使わないパッケージの初回取得も避ける。"
   :tags '(:tty)
   (dolist (entry `(("corfu-terminal" . ,(not (featurep 'tty-child-frames)))
-                   ("tr-ime" . nil)
-                   ("mozc" . ,(not IS-WINDOWS))
+                   ("mozc" . t)
                    ("xclip" . ,(getenv "DISPLAY"))))
     (ert-info ((car entry))
       (should (eq (and (gethash (car entry) straight--recipe-cache) t)
                   (and (cdr entry) t)))))
-  (unless IS-WINDOWS
-    (should (equal 1 (plist-get (gethash "mozc" straight--recipe-cache) :depth)))
-    (should (locate-library "mozc"))))
+  (should (equal 1 (plist-get (gethash "mozc" straight--recipe-cache) :depth)))
+  (should (locate-library "mozc")))
 
 (ert-deftest my-test-tty-copilot-chat-public-cache ()
   "他の利用者にも開かれた保存先では Chat の自動ロードも登録しない。"
   :tags '(:tty)
-  (skip-unless (and (not IS-WINDOWS) (my/copilot-available-p)))
+  (skip-unless (my/copilot-available-p))
   (let* ((cache (make-temp-file "my-test-chat-" t))
          (chat (expand-file-name "copilot-chat" cache)))
     (unwind-protect

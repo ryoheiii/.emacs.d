@@ -7,7 +7,7 @@ C/C++ 開発、Markdown / Org、Mozc による日本語入力と Migemo によ�
 外部ツールはどれも任意で、無ければ該当する機能が無効になるか代替へ切り替わる。
 
 - 対象 Emacs: 31.1 以上
-- 対象 OS: Linux（Debian / Ubuntu）、WSL2。macOS は設定のみ対応（`emacs-setup.sh` の `--setup` と `--install` は Linux 専用）
+- 対象 OS: Linux（WSL を含む）。`emacs-setup.sh` の `--setup` と `--install` は Debian / Ubuntu 向け。
 
 | ドキュメント | 内容 |
 |---|---|

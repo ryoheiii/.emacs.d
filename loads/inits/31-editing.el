@@ -80,8 +80,7 @@
 
   (defun my/irony-server-available-p ()
     "irony-server の実体が見つかるなら non-nil.
-irony 本体の `irony--locate-server-executable' と同じ探索経路を使う
-（導入先の bin/ を優先しつつ PATH 上の実体と Windows の .exe も拾う）。"
+irony 本体と同じく導入先の bin/ を優先し、次に PATH 上を探す。"
     (let ((exec-path (cons (expand-file-name "bin" my/irony-server-prefix) exec-path)))
       (and (executable-find "irony-server") t)))
 

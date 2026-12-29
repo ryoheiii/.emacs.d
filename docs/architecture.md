@@ -34,7 +34,7 @@ loads/inits/NN-*.el   init-loader が番号順に読み込む設定モジュー�
 | `var/tmp/` | Emacs の `temporary-file-directory`。`make-temp-file` などが作る一時ファイル | gitignored |
 | `tests/` | 回帰テストと起動コスト計測 | 管理 |
 | `docs/` | ドキュメント（`docs/eval/` は過去の計測記録と生ログ） | 管理 |
-| `.github/workflows/` | Linux の回帰テストと macOS / Windows の起動検証 | 管理 |
+| `.github/workflows/` | Linux の回帰テスト | 管理 |
 | `.claude/` | 共通の規約・スキルと Claude Code の設定 | 一部（ローカル設定・作業領域は gitignored） |
 | `.codex/` | Codex の設定と共通スキルへのリンク | 管理 |
 
@@ -65,7 +65,7 @@ GitHub の共有認証ファイル（`~/.config/github-copilot/`）は各ツー�
 
 ## 設定モジュール（`loads/inits/`）
 
-init-loader は 2 桁の数字で始まるファイルを番号順に読み込み、その後に環境に応じて `linux-` / `nw-`（端末）/ `windows-` / `cocoa-emacs-`
+init-loader は 2 桁の数字で始まるファイルを番号順に読み込み、その後に環境に応じて `linux-` / `nw-`（端末）
 で始まるファイルも読み込む（現在は無い）。00〜19 はコア・UI・キー・自作コマンド・組み込みパッケージ・言語モード、
 20〜35 は外部パッケージ（機能別）、99 は環境固有の設定。
 
@@ -77,7 +77,7 @@ init-loader は 2 桁の数字で始まるファイルを番号順に読み込�
 | `10-functions.el` | 自作コマンド（ウィンドウ操作、ファイル名コピー） |
 | `18-built-in-package.el` | 組み込みパッケージ（eglot、treesit、tab-bar、自動保存など） |
 | `19-language-modes.el` | 言語モード（cc-mode / c-ts-mode の振り分け、折りたたみ） |
-| `21-ime.el` | 日本語入力（mozc は Windows 以外、tr-ime は Windows の GUI） |
+| `21-ime.el` | 日本語入力（Mozc） |
 | `22-theme.el` | テーマとモードライン（doom-themes、doom-modeline） |
 | `23-visual.el` | 視覚効果（pulsar、nerd-icons、rainbow-delimiters など） |
 | `24-org.el` | Org（TODO キーワードと完了時刻の記録） |

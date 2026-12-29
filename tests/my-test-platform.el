@@ -1,4 +1,4 @@
-;;; my-test-platform.el --- 実 OS の起動・パス検証 -*- lexical-binding: t; -*-
+;;; my-test-platform.el --- Linux の起動・パス検証 -*- lexical-binding: t; -*-
 ;;; Commentary:
 ;; early-init/init と起動警告検査を通した、隔離環境で実行する。
 ;;; Code:
@@ -18,12 +18,7 @@
 
 (ert-deftest my-test-platform-input-method-guard ()
   :tags '(:platform)
-  (if IS-WINDOWS
-      (unless (display-graphic-p)
-        (should-not (featurep 'tr-ime))
-        (should-not (equal default-input-method "japanese-mozc")))
-    (should (equal default-input-method "japanese-mozc"))
-    (should-not (featurep 'tr-ime))))
+  (should (equal default-input-method "japanese-mozc")))
 
 (ert-deftest my-test-platform-node-path-separator ()
   :tags '(:platform)
@@ -31,12 +26,11 @@
         (exec-path (copy-sequence exec-path))
         (dir (make-temp-file "my-test-node-" t)))
     (unwind-protect
-        (dolist (path-separator (delete-dups (list path-separator ";")))
-          (setenv "PATH" (string-join '("first" "second") path-separator))
+        (progn
+          (setenv "PATH" "first:second")
           (my/copilot--prepend-to-path dir)
           (my/copilot--prepend-to-path dir)
-          (should (equal (split-string (getenv "PATH") path-separator t)
-                         (list dir "first" "second"))))
+          (should (equal (getenv "PATH") (concat dir ":first:second"))))
       (delete-directory dir))))
 
 (provide 'my-test-platform)

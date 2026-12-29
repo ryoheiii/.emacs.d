@@ -91,11 +91,8 @@ nil にする。`my/copilot-toggle' から切り替えると custom.el へ保存
   ;; 遅延ロード前でも Customize に保存した値を使う。設定済みの値は維持する。
   (custom-initialize-default 'copilot-server-executable "copilot-language-server")
   (custom-initialize-default 'copilot-install-dir 'my/copilot-install-dir)
-  ;; npm の実行ファイルは Windows では導入先直下、ほかでは bin/ にある。
-  ;; 有無だけを調べるので、WSL で遅い PATH 探索より先に導入先を確認する。
-  (let* ((dir (if (eq system-type 'windows-nt) copilot-install-dir
-                (file-name-concat copilot-install-dir "bin")))
-         (exec-path (cons dir exec-path)))
+  ;; WSL で遅い PATH 探索より先に、導入先の bin/ を確認する。
+  (let ((exec-path (cons (file-name-concat copilot-install-dir "bin") exec-path)))
     (and (executable-find copilot-server-executable) t)))
 
 (when (my/copilot-available-p)
@@ -303,8 +300,7 @@ prog-mode のバッファを開くたびにエラーになる。導入は M-x co
   (with-file-modes #o700
     (make-directory (my-set-cache "copilot-chat/") t))
   ;; :if では straight が先に自動ロードを登録する。共有領域なら宣言ごと省く。
-  (if (and (not IS-WINDOWS)
-           (not (zerop (logand (file-modes (my-set-cache "copilot-chat/")) #o077))))
+  (if (not (zerop (logand (file-modes (my-set-cache "copilot-chat/")) #o077)))
       (display-warning 'copilot-chat "var/cache/copilot-chat/ の権限を確認してください（推奨 0700）。Chat を無効にしました。")
     (use-package copilot-chat
       :no-require t

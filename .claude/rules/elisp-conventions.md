@@ -85,7 +85,7 @@ C/C++ は tree-sitter 文法が導入済みなら `c-ts-mode` / `c++-ts-mode`、
 ## 命名と配置
 
 - 設定ファイルは `NN-name.el` とし、2 桁の番号で読み込み順を制御する。
-- 環境固有設定には `linux-`、`windows-`、`nw-`、`cocoa-emacs-` のプレフィックスを使う。
+- 環境固有設定には `linux-`、`nw-` のプレフィックスを使う。
 - 見出しは [GNU Emacs のコメント規約](https://www.gnu.org/software/emacs/manual/html_node/elisp/Comment-Tips.html) に合わせ、
   大見出しを `;;;`、その小見出しを `;;;;` とする。機能のまとまりを短い日本語で示し、
   小さなファイルでは不要な階層を作らない。理由・条件・参照元の説明は `;;`、

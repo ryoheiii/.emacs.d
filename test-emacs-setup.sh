@@ -193,23 +193,16 @@ assert_guard "guard rejects real home even with marker" 1 "" \
 assert_guard "guard accepts sandbox home" 0 "" \
     "EMACS_SETUP_TEST_SANDBOX=1" "HOME=$GUARD_SANDBOX"
 
-# 4. getent 不在 + 正常な dscl → 通過（macOS 相当）
-GUARD_BIN_DSCL="$(harness_mktemp)" || harness_fatal "一時ディレクトリを作成できません。"
-make_isolated_bin "$GUARD_BIN_DSCL" bash id cut awk
-cat > "$GUARD_BIN_DSCL/dscl" <<DSCL
-#!/bin/bash
-printf 'NFSHomeDirectory: %s\n' "$GUARD_REAL_HOME"
-DSCL
-chmod +x "$GUARD_BIN_DSCL/dscl"
-assert_stubs_executable "$GUARD_BIN_DSCL" dscl bash id cut awk
-assert_guard "guard falls back to dscl when getent is absent" 0 "$GUARD_BIN_DSCL" \
+# 4. getent が無い → 拒否
+GUARD_BIN="$(harness_mktemp)" || harness_fatal "一時ディレクトリを作成できません。"
+make_isolated_bin "$GUARD_BIN" bash id cut
+assert_isolated_bin "$GUARD_BIN" bash id cut
+assert_guard "guard rejects when home lookup is unavailable" 1 "$GUARD_BIN" \
     "EMACS_SETUP_TEST_SANDBOX=1" "HOME=$GUARD_SANDBOX"
 
-# 5. getent も dscl も不在 → 拒否（fail-closed）
-GUARD_BIN_NONE="$(harness_mktemp)" || harness_fatal "一時ディレクトリを作成できません。"
-make_isolated_bin "$GUARD_BIN_NONE" bash id cut awk
-assert_isolated_bin "$GUARD_BIN_NONE" bash id cut awk
-assert_guard "guard rejects when home lookup is unavailable" 1 "$GUARD_BIN_NONE" \
+# 5. getent が成功しても出力が空なら拒否
+make_stub_bin "$GUARD_BIN" getent
+assert_guard "guard rejects empty home lookup" 1 "$GUARD_BIN" \
     "EMACS_SETUP_TEST_SANDBOX=1" "HOME=$GUARD_SANDBOX"
 
 # 6a. HOME を正規化できない → 拒否
@@ -1213,7 +1206,7 @@ CLANGD_BSD_STUB="$(harness_mktemp)" || harness_fatal "一時ディレクトリ�
 mkdir -p "$CLANGD_BSD_HOME/.local/share/clangd/clangd_23.1.0" "$CLANGD_BSD_HOME/.emacs.d/var"
 touch "$CLANGD_BSD_HOME/.local/share/clangd/clangd_23.1.0/.installed-by-emacs-setup"
 make_stub_bin "$CLANGD_BSD_STUB" readlink rmdir
-printf '#!/bin/bash\nprintf "Darwin\\n"\n' > "$CLANGD_BSD_STUB/uname"
+printf '#!/bin/bash\nprintf "FreeBSD\\n"\n' > "$CLANGD_BSD_STUB/uname"
 chmod +x "$CLANGD_BSD_STUB/uname"
 for bsd_clean_action in --clean --clean-all; do
     mkdir -p "$CLANGD_BSD_HOME/.emacs.d/var"
@@ -1684,29 +1677,15 @@ assert_install_verify "install fails when native-comp is missing" native-nil 1 "
 echo ""
 echo "=== 実行前チェックとヘルプ ==="
 
-# macOS を模擬しても、コマンドを必要としないアクションは動き続ける
-MACOS_STUB="$(harness_mktemp)" || harness_fatal "一時ディレクトリを作成できません。"
-cat > "$MACOS_STUB/uname" <<'UNAMESTUB'
-#!/bin/bash
-printf 'Darwin\n'
-UNAMESTUB
-chmod +x "$MACOS_STUB/uname"
-assert_stubs_executable "$MACOS_STUB" uname
-
-macos_problems=""
-PATH="$MACOS_STUB:$PATH" "$SCRIPT" --setup >/dev/null 2>&1 \
-    && macos_problems="$macos_problems setupが通った"
-PATH="$MACOS_STUB:$PATH" "$SCRIPT" --install 30.2 >/dev/null 2>&1 \
-    && macos_problems="$macos_problems installが通った"
-PATH="$MACOS_STUB:$PATH" "$SCRIPT" --help >/dev/null 2>&1 \
-    || macos_problems="$macos_problems helpが落ちた"
-PATH="$MACOS_STUB:$PATH" "$SCRIPT" --clean >/dev/null 2>&1 \
-    || macos_problems="$macos_problems cleanが落ちた"
-if [ -z "$macos_problems" ]; then
-    record_pass "non-Linux blocks only apt/build actions"
-else
-    record_fail "non-Linux blocks only apt/build actions —$macos_problems"
-fi
+# 非 Linux でも apt やビルドを必要としない操作は利用できる。
+NON_LINUX_STUB="$(harness_mktemp)" || harness_fatal "一時ディレクトリを作成できません。"
+printf '#!/bin/bash\necho OtherOS\n' > "$NON_LINUX_STUB/uname"
+chmod +x "$NON_LINUX_STUB/uname"
+assert_stubs_executable "$NON_LINUX_STUB" uname
+PATH="$NON_LINUX_STUB:$PATH" assert_exit "non-Linux blocks setup" 1 --setup
+PATH="$NON_LINUX_STUB:$PATH" assert_exit "non-Linux blocks install" 1 --install 30.2
+PATH="$NON_LINUX_STUB:$PATH" assert_exit "non-Linux allows help" 0 --help
+PATH="$NON_LINUX_STUB:$PATH" assert_exit "non-Linux allows clean" 0 --clean
 
 HELP_TEXT="$("$SCRIPT" --help 2>/dev/null)"
 help_problems=""
