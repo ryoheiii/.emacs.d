@@ -110,8 +110,10 @@ setup_bench_root() {
 (setq use-package-compute-statistics t)
 (load (expand-file-name "my-bench-early-init-real.el" user-emacs-directory) nil t)
 MY_BENCH_EARLY_INIT
+}
 
-  cat > "$BENCH_ROOT/run-bench.sh" <<'MY_BENCH_RUNNER'
+write_bench_runner() {
+  cat <<'MY_BENCH_ENV'
 #!/bin/sh
 set -eu
 stty cols 120 rows 40
@@ -119,27 +121,20 @@ export TERM=xterm-256color
 export HOME="$MY_BENCH_HOME"
 export XDG_CACHE_HOME="$MY_BENCH_HOME/xdg-cache"
 unset DISPLAY
+MY_BENCH_ENV
+  if [ "$MODE" = now ]; then
+    cat <<'MY_BENCH_RUNNER'
 exec "$MY_BENCH_EMACS" -nw --no-site-file --no-site-lisp \
   --init-directory="$MY_BENCH_HOME" \
   -L "$MY_BENCH_PROBE_ROOT/tests" \
   -l "$MY_BENCH_PROBE_ROOT/tests/my-bench-startup.el"
 MY_BENCH_RUNNER
-  chmod +x "$BENCH_ROOT/run-bench.sh"
-}
-
-setup_bare_runner() {
-  cat > "$BENCH_ROOT/run-bench.sh" <<'MY_BARE_RUNNER'
-#!/bin/sh
-set -eu
-stty cols 120 rows 40
-export TERM=xterm-256color
-export HOME="$MY_BENCH_HOME"
-export XDG_CACHE_HOME="$MY_BENCH_HOME/xdg-cache"
-unset DISPLAY
+  else
+    cat <<'MY_BARE_RUNNER'
 exec "$MY_BENCH_EMACS" -Q -nw \
   --eval '(add-hook (quote window-setup-hook) (lambda () (princ (format "MY_BENCH t1_window_setup=%.6f\n" (float-time (time-subtract (current-time) before-init-time))) (function external-debugging-output)) (kill-emacs 0)) 90)'
 MY_BARE_RUNNER
-  chmod +x "$BENCH_ROOT/run-bench.sh"
+  fi
 }
 
 #### 1 試行 ####
@@ -246,7 +241,8 @@ RUN_RAW_DIR="$(mktemp -d "$OUT_DIR/raw/$MODE-run-XXXXXX")"
 manifest="$RUN_RAW_DIR/manifest.tsv"
 : > "$manifest"
 setup_bench_root
-[ "$MODE" = bare ] && setup_bare_runner
+write_bench_runner > "$BENCH_ROOT/run-bench.sh"
+chmod +x "$BENCH_ROOT/run-bench.sh"
 
 # ウォームアップ（eln-cache とページキャッシュを温める）。値は捨てる。
 echo "my-bench-run: $MODE ウォームアップ中..." >&2
