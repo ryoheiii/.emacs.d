@@ -155,15 +155,14 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
   ;; 32-navigation.el で辞書を確認してから検索方法に追加する。
   (defun orderless-migemo (component)
     "COMPONENT をローマ字検索用の正規表現に変換する。失敗時は他の検索方法に任せる。"
-    (when (>= (length component) 2)
-      (let ((response (condition-case nil (migemo-get-pattern component)
-                        (error nil))))
-        ;; 空の正規表現は全候補に一致して絞り込みを無効にする。
-        (when (and (stringp response) (not (string-empty-p response)))
-          (let ((pattern (downcase response)))
-            (condition-case nil
-                (progn (string-match-p pattern "") pattern)
-              (invalid-regexp nil)))))))
+    ;; 空の正規表現は全候補に一致して絞り込みを無効にする。
+    (when-let* (((>= (length component) 2))
+                (response (ignore-errors (migemo-get-pattern component)))
+                ((and (stringp response) (not (string-empty-p response))))
+                (pattern (downcase response)))
+      (ignore-error invalid-regexp
+        (string-match-p pattern "")
+        pattern)))
 
   ;; Corfu は orderless-flex で絞り込む。4 文字未満の単一語は前方一致を使う。
   (with-eval-after-load 'corfu

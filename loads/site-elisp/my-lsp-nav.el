@@ -227,14 +227,12 @@ eglot の xref バックエンド (`xref-backend-apropos') は内部の要求ラ
     (user-error "LSP サーバーが workspace/symbol に対応していません"))
   (my/lsp-nav--collect
    (lambda ()
-     (delq nil
-           (mapcar (lambda (symbol)
-                     (let* ((location (plist-get symbol :location))
-                            (range (plist-get location :range)))
-                       (and range
-                            (eglot--xref-make-match (plist-get symbol :name)
-                                                    (plist-get location :uri) range))))
-                   (my/lsp-nav--request :workspace/symbol (list :query pattern)))))))
+     (seq-keep
+      (lambda (symbol)
+        (when-let* ((location (plist-get symbol :location))
+                    (range (plist-get location :range)))
+          (eglot--xref-make-match (plist-get symbol :name) (plist-get location :uri) range)))
+      (my/lsp-nav--request :workspace/symbol (list :query pattern))))))
 
 (defun my/lsp-find-workspace-symbol (pattern)
   "PATTERN でプロジェクト横断のシンボルを検索する.

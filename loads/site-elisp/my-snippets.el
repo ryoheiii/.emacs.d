@@ -214,12 +214,12 @@ yasnippet は top-level dir 直下のディレクトリ名をメジャーモー�
   (let* ((root (or root (my-set-custom "snippets")))
          (linked (expand-file-name "snippets" root))
          (linked-p (file-directory-p linked))
-         (root-mode-dirs
+         (direct-p
           (and (file-directory-p root)
-               (seq-remove (lambda (dir)
-                             (equal (file-name-nondirectory dir) "snippets"))
-                           (seq-filter #'file-directory-p
-                                       (directory-files root t "\\`[^.]" t))))))
+               (seq-some (lambda (dir)
+                           (and (not (equal (file-name-nondirectory dir) "snippets"))
+                                (file-directory-p dir)))
+                         (directory-files root t "\\`[^.]" t)))))
     ;; `file-directory-p' は壊れた symlink に対して nil を返すため、検出しないと
     ;; リンク先の消失が無警告で握り潰される。
     (dolist (path (list root linked))
@@ -227,38 +227,30 @@ yasnippet は top-level dir 直下のディレクトリ名をメジャーモー�
         (display-warning 'my-config
                          (format "スニペットディレクトリの symlink が壊れている: %s" path)
                          :warning)))
-    (cond
-     ((and linked-p root-mode-dirs)
+    (when (and linked-p direct-p)
       (display-warning
        'my-config
        (format "個人スニペットの 2 レイアウトが混在している。%s を優先し、%s 直下のモードディレクトリはロードしない"
                linked root)
-       :warning)
-      (list linked))
-     (linked-p (list linked))
-     (root-mode-dirs (list root))
-     (t nil))))
+       :warning))
+    (cond (linked-p (list linked))
+          (direct-p (list root)))))
 
 (defun my/yas-resolve-snippet-dirs (dirs)
   "DIRS のうち解決できる要素だけを返し、除外した要素を `display-warning' で報告する。
 `yas-snippet-dirs' (関数) は解決できない要素に対して error を送出するため、
 そのままでは `yas-global-mode' ごと失敗する。パス参照ミスを黙って握り潰さない
 よう、除外は必ず可視化する。"
-  (let (kept dropped)
-    (dolist (entry dirs)
-      (let ((path (cond ((stringp entry) entry)
-                        ((and (symbolp entry)
-                              (boundp entry)
-                              (stringp (symbol-value entry)))
-                         (symbol-value entry)))))
-        (if (and path (file-directory-p path))
-            (push entry kept)
-          (push entry dropped))))
-    (dolist (entry (nreverse dropped))
-      (display-warning 'my-config
-                       (format "yas-snippet-dirs から解決できない要素を除外した: %S" entry)
-                       :warning))
-    (nreverse kept)))
+  (seq-filter
+   (lambda (entry)
+     (let ((path (if (and (symbolp entry) (boundp entry)) (symbol-value entry) entry)))
+       (if (and (stringp path) (file-directory-p path))
+           t
+         (display-warning 'my-config
+                          (format "yas-snippet-dirs から解決できない要素を除外した: %S" entry)
+                          :warning)
+         nil)))
+   dirs))
 
 (defun my/yas--discard-prefetch (&rest _)
   "初回の先読みを破棄する。"
