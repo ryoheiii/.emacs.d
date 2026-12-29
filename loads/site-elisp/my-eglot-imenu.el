@@ -7,6 +7,7 @@
 ;;; Code:
 
 (require 'cl-lib)
+(require 'subr-x)
 (require 'xref)
 
 (declare-function eglot-uri-to-path "eglot" (uri))
@@ -76,7 +77,7 @@
   (let ((pending (append symbols nil))
         (positions (make-hash-table :test #'equal))
         (ranges (make-hash-table :test #'eq))
-        invalid ordered)
+        invalid)
     (while (and pending (not invalid))
       (let* ((symbol (pop pending))
              (range (plist-get symbol :range))
@@ -89,14 +90,12 @@
           (puthash range (cons start end) ranges)
           (setq pending (nconc (append (plist-get symbol :children) nil) pending)))))
     (unless invalid
-      (maphash (lambda (key _) (push key ordered)) positions)
-      (setq ordered (sort ordered (lambda (a b) (< (car a) (car b)))))
       (save-excursion
         (save-restriction
           (widen)
           (goto-char (point-min))
           (let ((line 0) (line-start (point)))
-            (dolist (position ordered)
+            (dolist (position (sort (hash-table-keys positions) :key #'car :in-place t))
               ;; 同じ行の端点は保持した行頭へ戻す。EOF を forward-line 0
               ;; で巻き戻すと、最終改行なしの範囲外行を最終行と誤認する。
               (goto-char line-start)
