@@ -12,7 +12,6 @@
               org-gnus-open org-gnus-store-link org-eww-open
               my/org-docview-store-link my/org-gnus-store-link)
   :hook (org-mode . visual-line-mode)    ; 表示上の折り返し（改行文字は挿入しない）
-  :defer t
   :custom
   (org-return-follows-link t)            ; Returnキーでリンク先を開く
   (org-hide-leading-stars t)             ; 見出しの先頭に並ぶ余分な * を隠す

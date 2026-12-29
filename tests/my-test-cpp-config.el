@@ -2893,6 +2893,8 @@ jsonrpc-process-connection を実際に作り、要求層をスタブせずに�
             (should (memq timer timer-idle-list))
             (insert-char ?\s (- 64 (buffer-size)))
             (should-not breadcrumb-local-mode)
+            (should-not (bound-and-true-p my/breadcrumb-auto-enabled))
+            (should-not (memq #'my/breadcrumb-stop-if-large after-change-functions))
             (should-not breadcrumb--idle-timer)
             (should-not (memq timer timer-idle-list)))
         (when (timerp timer) (cancel-timer timer))))))
@@ -2938,6 +2940,7 @@ jsonrpc-process-connection を実際に作り、要求層をスタブせずに�
           (should-not breadcrumb-local-mode))
         ;; 小さいときの明示的な +1 も、利用者による選択として扱う。
         (breadcrumb-local-mode 1)
+        (should-not (memq #'my/breadcrumb-stop-if-large after-change-functions))
         (insert-char ?\s 128)
         (should breadcrumb-local-mode)))))
 

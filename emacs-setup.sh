@@ -1081,21 +1081,9 @@ install_emacs() {
         "--without-pop"
     )
     case "$GUI" in
-        gtk3)
-            CONFIG_OPTS+=("--with-x" "--with-x-toolkit=gtk3")
-            ;;
-        lucid)
-            CONFIG_OPTS+=("--with-x" "--with-x-toolkit=lucid")
-            ;;
-        pgtk)
-            CONFIG_OPTS+=("--with-pgtk")
-            ;;
-        no)
-            CONFIG_OPTS+=("--without-x")
-            ;;
-        *)
-            validate_gui_toolkit "$GUI"  # ここへは来ないが、値の集合を一箇所に保つ
-            ;;
+        gtk3|lucid) CONFIG_OPTS+=("--with-x" "--with-x-toolkit=$GUI") ;;
+        pgtk)       CONFIG_OPTS+=("--with-pgtk") ;;
+        no)         CONFIG_OPTS+=("--without-x") ;;
     esac
     ./configure "${CONFIG_OPTS[@]}"
     make -j"$jobs"

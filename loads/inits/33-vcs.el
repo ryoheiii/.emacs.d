@@ -289,7 +289,6 @@
 
 ;;; Dsvn - SVN 管理ツール
 (use-package dsvn
-  :defer t
   :commands (svn-status svn-update))
 
 (provide '33-vcs)

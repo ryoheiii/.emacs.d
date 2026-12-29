@@ -101,38 +101,32 @@
   (defvar breadcrumb--idle-timer)
   (defvar-local my/breadcrumb-auto-enabled nil
     "設定フックが breadcrumb を自動有効化した場合に non-nil。")
-  (defvar my/breadcrumb--automatic-toggle nil
-    "設定による切替と利用者の明示的な切替を区別する。")
-  (defun my/breadcrumb-manual-toggle ()
-    "明示的な切替後は、自動表示のサイズ制限を適用しない。"
-    (unless my/breadcrumb--automatic-toggle
-      (setq my/breadcrumb-auto-enabled nil)
-      (remove-hook 'after-change-functions #'my/breadcrumb-stop-if-large t)))
+  (defun my/breadcrumb-forget-auto-state ()
+    "モード切替時に自動表示のサイズ監視を解除する。"
+    (setq my/breadcrumb-auto-enabled nil)
+    (remove-hook 'after-change-functions #'my/breadcrumb-stop-if-large t))
   (defun my/breadcrumb-stop-if-large (&rest _)
     "自動有効化したバッファが上限へ達したら、更新と予約済み走査を止める。"
     ;; 文字数の取得だけで判定し、編集のたびに行数や本文を走査しない。
     (when (and my/breadcrumb-auto-enabled my/breadcrumb-max-buffer-size
                (>= (buffer-size) my/breadcrumb-max-buffer-size))
-      (setq my/breadcrumb-auto-enabled nil)
-      (remove-hook 'after-change-functions #'my/breadcrumb-stop-if-large t)
       (when (timerp breadcrumb--idle-timer)
         (cancel-timer breadcrumb--idle-timer)
         (setq breadcrumb--idle-timer nil))
-      (let ((my/breadcrumb--automatic-toggle t))
-        (breadcrumb-local-mode -1))))
+      (breadcrumb-local-mode -1)))
   (defun my/breadcrumb-cc-setup ()
     "巨大な C/C++ バッファの非必須 Imenu 全走査を自動で始めない。"
     (when (or (null my/breadcrumb-max-buffer-size)
               (< (buffer-size) my/breadcrumb-max-buffer-size))
-      (let ((my/breadcrumb--automatic-toggle t))
-        (breadcrumb-local-mode 1))
+      ;; モードのフックが以前の監視を外した後、自動開始時だけ登録する。
+      (breadcrumb-local-mode 1)
       (setq my/breadcrumb-auto-enabled t)
       (add-hook 'after-change-functions #'my/breadcrumb-stop-if-large nil t)))
   :config
   (require 'my-breadcrumb)
   (advice-add 'breadcrumb--ipath-plain :before #'my/breadcrumb-build-plain-cache)
   :hook (((c-mode c++-mode c-ts-mode c++-ts-mode) . my/breadcrumb-cc-setup)
-         (breadcrumb-local-mode . my/breadcrumb-manual-toggle)))
+         (breadcrumb-local-mode . my/breadcrumb-forget-auto-state)))
 
 ;;; スペルチェック関連
 ;;;; ispell - スペルチェック機能の設定と辞書の指定（flyspell のバックエンド）
@@ -175,31 +169,22 @@
   :preface
   (defvar-local my/flyspell-auto-enabled nil
     "設定フックが自動的に開始した flyspell なら non-nil。")
-  (defvar my/flyspell-automatic-toggle nil
-    "設定による flyspell の切替中なら non-nil。")
   (defun my/flyspell-forget-auto-state ()
     "このバッファの flyspell 自動管理を解除する。"
     (setq my/flyspell-auto-enabled nil)
     (remove-hook 'after-change-functions #'my/flyspell-stop-auto-on-growth t)
     (remove-hook 'change-major-mode-hook #'my/flyspell-stop-auto t))
-  (defun my/flyspell-note-manual-toggle ()
-    "明示的な on/off 以降は、利用者が選んだ状態を維持する。"
-    (unless my/flyspell-automatic-toggle
-      (my/flyspell-forget-auto-state)))
   (defun my/flyspell-stop-auto ()
     "自動開始した flyspell を通常の終了処理で停止する。"
     (when my/flyspell-auto-enabled
-      (my/flyspell-forget-auto-state)
-      (let ((my/flyspell-automatic-toggle t))
-        (flyspell-mode -1))))
+      (flyspell-mode -1)))
   (defun my/flyspell-stop-auto-on-growth (&rest _)
     "自動チェック中のバッファが 3000 文字を超えたら停止する。"
     (when (and my/flyspell-auto-enabled (> (buffer-size) 3000))
       (my/flyspell-stop-auto)))
   (defun my/flyspell-start-auto (function &rest args)
     "FUNCTION を ARGS で呼び、起動に成功した場合だけ自動管理を始める。"
-    (let ((my/flyspell-automatic-toggle t))
-      (apply function args))
+    (apply function args)
     ;; flyspell-mode は辞書起動の失敗を内部処理し、mode を off に戻す。
     (when (bound-and-true-p flyspell-mode)
       (setq my/flyspell-auto-enabled t)
@@ -233,7 +218,7 @@
     (when (and (bound-and-true-p flyspell-mode) (> (buffer-size) 3000))
       (flyspell-mode -1)))
   :hook ((prog-mode . my/flyspell-prog-setup)
-         (flyspell-mode . my/flyspell-note-manual-toggle)
+         (flyspell-mode . my/flyspell-forget-auto-state)
          ((text-mode html-mode) . my/flyspell-disable) ; Markdown 以外の text 系では無効化
          (find-file . my/flyspell-disable-in-large-buffer))
   :bind (:map flyspell-mode-map
