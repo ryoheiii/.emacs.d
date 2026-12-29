@@ -95,6 +95,7 @@
     ("一致する行を一覧表示" . occur)
     ("ファイル名から探す" . consult-find)
     ("指定した行へ移動" . consult-goto-line)
+    ("コンパイルエラーを選んで移動" . consult-compile-error)
     ("関数・クラスへ移動" . consult-imenu)
     ("見出しへ移動" . consult-outline)
     ("関数・見出しの一覧を切り替え" . imenu-list-smart-toggle)

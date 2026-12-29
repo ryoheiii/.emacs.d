@@ -106,13 +106,5 @@ FORMAT-FUNCTION と FULL-KEY による標準の翻訳・装飾・非表示を維
   (vundo-window-max-height 8)  ; vundo ウィンドウの高さを最大 8 行にする
   (vundo-roll-back-on-quit t))  ; `q` で抜けた時に元の位置に戻る
 
-;;; Stopwatch - シンプルなストップウォッチ
-(use-package stopwatch
-  :straight (stopwatch
-             :type git
-             :host github
-             :repo "blue0513/stopwatch") ; https://github.com/blue0513/stopwatch
-  :commands (stopwatch-start stopwatch-stop stopwatch-restart stopwatch-pause))
-
 (provide '34-misc)
 ;;; 34-misc.el ends here

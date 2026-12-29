@@ -9,7 +9,7 @@ README の [環境ごとの設定](../README.md#環境ごとの設定) を参照
 ```text
 early-init.el         OS 判定、保存先の準備、custom/custom.el の読み込み、straight.el の準備、起動中の画面表示の抑制
     ↓
-init.el               loads/site-elisp/ を load-path へ追加、use-package の導入、init-loader の起動
+init.el               loads/site-elisp/ を load-path へ追加、組み込み use-package の読み込み、init-loader の起動
     ↓
 loads/inits/NN-*.el   init-loader が番号順に読み込む設定モジュール
 ```

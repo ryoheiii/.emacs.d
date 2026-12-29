@@ -184,7 +184,8 @@ Copilot の Org 保存形式など、保存データの意味を持つ語や形�
 | `C-r` | `isearch-backward` | 後方へ逐次検索。選択範囲があれば検索語にする |
 | `C-M-s` / `C-M-r` | `isearch-forward-regexp` / `isearch-backward-regexp` | 前方／後方へ正規表現検索。選択した文字列は記号も含めて文字どおりに検索する |
 | `M-s l` | `my/consult-line-multi` | 同じプロジェクトで開いているバッファの本文をまとめて検索（1 文字から開始。`C-u` でプロジェクト外を含む全バッファ） |
-| `C-.` | `consult-goto-line` | 指定行へ移動 |
+| `M-g l` / `C-.` | `consult-goto-line` | 行番号で移動。端末では `ESC g l` も使える。標準の `M-g g` はそのまま |
+| `M-g e` | `consult-compile-error` | コンパイル結果からエラーを絞り込んでソースへ移動。`C-u` を付けると出力側の該当行へ移動 |
 | `C-x g` | `my/consult-ripgrep-or-grep` | プロジェクト内の保存済みファイルの本文を検索。開いていないファイルも対象（`rg` があれば `.gitignore` を尊重。無ければ `grep`） |
 | `C-c g` | `grep` | `grep -nr` をそのまま実行（`.gitignore` で除外したファイルも検索する） |
 | `C-x b` | `consult-buffer` | バッファ切り替え |

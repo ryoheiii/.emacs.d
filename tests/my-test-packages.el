@@ -218,14 +218,12 @@
   (should (package-built-in-p 'project))
   (should-not (my-test-packages--straight-build-p "project")))
 
-;; 31.1 の組み込み版で要件を満たす依存。init.el (compat / seq) と
-;; 35-copilot.el (track-changes) の straight-override-recipe が外れると
-;; straight のクローンが組み込み版を覆い隠す (lockfile にも現れる)。
-;; seq は preload 済みだが、locate-library は load-path を探すため覆い隠しを検出できる。
+;; 旧ビルドが残る環境でも、31.1 の組み込み版を使う。preload 済みの seq も
+;; locate-library で load-path 上の優先順位を確認する。
 (ert-deftest my-test-packages-common-deps-built-in ()
   :tags '(:invariant)
   (require 'package)
-  (dolist (pkg '(compat seq track-changes))
+  (dolist (pkg '(use-package bind-key compat seq transient track-changes))
     (let ((library (symbol-name pkg)))
       (should (locate-library library))
       (should (package-built-in-p pkg))
