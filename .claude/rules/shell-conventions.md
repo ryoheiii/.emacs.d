@@ -1,6 +1,5 @@
 ---
-description: シェルスクリプトのエラー処理と shellcheck の採用方針を定義する
-globs: ["**/*.sh", "Makefile"]
+paths: ["**/*.sh", "Makefile"]
 ---
 
 # シェルスクリプト規約
@@ -36,62 +35,22 @@ globs: ["**/*.sh", "Makefile"]
 - **数値比較で空になりうる値には `[ ]` を使う。** `[[ ]]` の `-eq` は算術評価であり、
   `[[ "" -eq "" ]]` は真になる。`[ "" -eq "" ]` はエラー（偽）で止まる。
 
-## shellcheck
+## ShellCheck
 
-`make lint` は `lint-sh`（shellcheck）と `lint-el`（byte compile）の集約である。
-`lint-sh` は `env -u SHELLCHECK_OPTS shellcheck --norc -x` を実行する。
-既定チェックのみを採用し、optional チェック（`-o all` / `--enable=all`）は常用しない。
-`-S`（`--severity`）は報告する最低 severity の指定であって optional の有効化ではない。
-既定が最低の `style` なので、既定チェックはすべて報告される。
+- `make lint` は `lint-sh` と `lint-el` をまとめる。シェルでは
+  `env -u SHELLCHECK_OPTS shellcheck --norc -x` で環境と個人の設定を排除する。
+  `.shellcheckrc` も `shellcheckrc` も置かない。
+- 標準の style まで検査する。`-S` は最低 severity の指定。optional の `-o all` は常用しない。
+  SC2250・SC2292 の一括変換を避け、SC2310〜2312 は上の失敗時の挙動に基づいて判断する。
+  抑止は理由コメントと局所的な `# shellcheck disable=SCxxxx` に限る。
+- CI は `.github/workflows/test.yml` で版と SHA-256 を固定し、実行パスと版を検査する。
 
-- 公式が optional を "subjective or stylistic" と位置づけ、`-o all` を
-  「デバッグ／評価目的」と明記している。
-- lint の結果は環境から切り離す。入力経路は 2 つあり、両方を塞ぐ必要がある。
-  - `.shellcheckrc`: 検査対象のディレクトリから上へ探し、無ければ `$HOME` のものを使う。
-    見つけた 1 つだけを採用しマージしない。→ `--norc`
-    **祖先ディレクトリの探索はドット無しの `shellcheckrc` も読む**（`$HOME` フォールバックは
-    `.shellcheckrc` のみ）。
-  - `SHELLCHECK_OPTS`: 中身がコマンドラインの前へ置かれる。`--norc` では防げず、
-    `--enable=all` で optional が復活し、`--exclude=` で既定チェックを黙らせられる。
-    → `env -u SHELLCHECK_OPTS`
-- 上記の方針上、リポジトリへ `.shellcheckrc` も `shellcheckrc` も置かない。
-- この 2 つが外れていないことは `make test-guards` が故障注入で検査する
-  （`tests/my-test-guards.sh`）。注入が実際にレバーとして効くことも正の対照で確かめる。
-- CI は runner 同梱版ではなく、`.github/workflows/test.yml` で版と配布物の SHA-256 を
-  固定して導入し、解決先の絶対パスと版を検査する。
+## 決定済みの取得方針
 
-optional チェックの個別方針は次のとおり。
-
-| チェック | 方針 | 理由 |
-|---|---|---|
-| SC2250（`${var}` 化） | 採用しない | 既存が一貫して bare `$var`。Google Shell Style Guide も第 1 優先順位は既存コードとの一貫性 |
-| SC2292（`[[ ]]` 化） | 採用しない。**一括変換は危険** | 対象の相当数が数値比較で、`[[ ]]` 化すると `[[ "" -eq "" ]]` が真になり fail-closed が fail-open へ反転する |
-| SC2310 / SC2311（`set -e` の抑止） | 機械的には従わない | 該当箇所は終了ステータスを明示検査する意図的設計。上の「エラー処理」の義務で担保する |
-| SC2312（戻り値のマスク） | 一律には従わない。個別判断 | 判定基準は上の「戻り値を捨ててよい条件」。**この一覧は実害の集合ではない**（単純代入は SC2312 に出ないが同じ穴を作る） |
-
-抑止が必要な場合はインラインの `# shellcheck disable=SCxxxx` と理由コメントを対で書く。
-ファイル単位・グローバルの抑止は使わない。
-
-## 意図的に採用しない
-
-決着済みの方針である。**提案・再検討をしない。** 状況が変わってユーザーが方針を
-変える場合だけ、この節を更新してから着手する。
-
-### Emacs tarball の GPG／署名検証
-
-`emacs-setup.sh --install` が取得する Emacs tarball に対して、GPG 署名検証や
-チェックサム照合を**導入しない**。個人が自分の環境を構築するための設定リポジトリで
-あり、鍵の入手・更新・失効への追随を含めた運用コストが得られる保証に見合わない。
-
-現状の取得経路は、既定の取得元が HTTPS であること（`EMACS_SETUP_MIRROR_URL` と
-`EMACS_SETUP_UPSTREAM_URL` で上書きできるため強制ではない）、ミラーから upstream への
-フォールバック、`.part` から `mv` への原子的な置き換えで構成されている。
-ここに署名検証を足す提案をしない。
-
-CI の shellcheck だけは `SHELLCHECK_SHA256` で内容を固定しているが、これは扱いの
-不整合ではない。あちらは固定値を 1 行書くだけで完結し、バージョン固定の一部として
-コストがほぼゼロだったためである。tarball 側は取得元もバージョンも利用者が選ぶため
-同じ方法が使えない。
+`emacs-setup.sh --install` の Emacs tarball は HTTPS、ミラーから upstream への切替、
+`.part` からの原子的な移動を使う。ミラーと upstream はユーザーが変更できる。
+個人利用での鍵・版ごとの保守コストを考慮し、ユーザーが方針を変えるまで
+GPG 署名やチェックサムの導入は提案・実施しない。ShellCheck の版固定とは別に扱う。
 
 ## 既知の未整備
 

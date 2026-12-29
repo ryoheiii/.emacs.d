@@ -1,47 +1,27 @@
 # Codex 向け案内
 
-共通ルールは [AGENTS.md](../AGENTS.md)、作業別の詳細はそこから参照する
-`.claude/rules/` が正本である。Codex 固有の `agent.md` や規約のコピーは作らない。
+共通の指示は [AGENTS.md](../AGENTS.md)。Codex 固有の規約のコピーを作らない。
 
-## スキルの利用と編集
+## スキル
 
-`.codex/skills` は `../.claude/skills` への symlink である。
-このリポジトリの Codex スキルの変更依頼は、リンク先の共通スキルの編集として扱う。
-Claude Code も使うため、特定モデルだけを前提にした指示にしない。
+`.codex/skills` は [共通スキル](../.claude/skills/) への symlink。編集はリンク先の正本だけで行う。
+Codex CLI では `$x-deep-plan` のように指定する。見つからなければリンク先の `SKILL.md` を読む。
+`codex debug prompt-input` で実際に検出された名前を確認できる。出力には環境情報が含まれるため共有しない。
 
-| スキル | 用途 |
+| 用途 | スキル |
 |---|---|
-| `x-preflight` | 実装前の作業環境と worktree の準備 |
-| `x-deep-plan` | 設計上の未決事項を調査し、実装計画を作成 |
-| `x-codex-review-plan` | 具体的な計画の外部レビュー |
-| `x-codex-review-impl` | 差分の外部レビュー。`final` は ship の承認記録を作成 |
-| `x-ship` | コミットからマージ・push・CI・後片付けまで |
-| `x-rewrite-docs` | ドキュメントと実装の乖離を修正 |
-| `x-tidy-settings` | Claude Code の共有・ローカル設定を整理 |
+| 設計判断を伴う計画 | `x-deep-plan` |
+| 計画・実装の外部レビュー | `x-codex-review-plan`、`x-codex-review-impl` |
+| 検証、最終レビュー、マージ、push、CI、後片付け | `x-ship` |
+| 文書と実装の照合 | `x-rewrite-docs` |
+| Claude Code の権限を広げず設定を整理 | `x-tidy-settings` |
 
-- `/x-deep-plan` などは `~/.codex/prompts/` の汎用シムが、現在のチェックアウトの
-  `.codex/skills/<name>/SKILL.md` を読み込む。シムがなければそのファイルを直接読む。
-- `SKILL.md` の適用条件でスキルを選び、用途に対応する参照だけを必要な時点で読む。
-- 依頼された `.codex/` と共通スキルの編集、およびレビューが作る
-  `.claude/review-state/` の実行時記録は Codex から更新できる。
-  その他の Claude Code 固有設定は、変更依頼がある場合だけ編集する。
+共通スキルと `.codex/` は依頼範囲で編集する。レビューの記録先は `.claude/review-state/`。
+Claude Code 固有の設定は明示的な変更依頼がある場合だけ扱う。
 
-## 設定
+## 権限
 
-| ファイル | 用途 |
-|---|---|
-| [.codex/config.toml](config.toml) | 信頼済みチェックアウト向けの共有デフォルト（Git 管理） |
-| `~/.codex/config.toml` | マシン固有の trust 判断、writable roots、モデル設定（リポジトリ外） |
-
-共有の `approval_policy = "never"` と `sandbox_mode = "danger-full-access"` は
-2026-07-25 のユーザー決定である。承認プロンプトとサンドボックス保護を無効化し、
-第三者が trust したチェックアウトや `.codex/` 自身への書き込みにも適用される。
-この 2 値は安全側への変更も含め、ユーザーが明示的に変更を依頼した場合だけ更新する。
-権限設定にかかわらず [AGENTS.md](../AGENTS.md) の安全規約を守る。
-
-## 指示を保守するとき
-
-[OpenAI の記事](https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra)
-を踏まえ、短く具体的な適用条件、必要時に読む詳細、作業に応じた検証を使う。
-一般的な心得や固定回数の作業を重ねず、tty・Git・承認境界など実際の制約を残す。
-最適化は指示の長さだけで判断せず、通常の編集と境界条件で判断が保たれるかを確認する。
+信頼済みチェックアウトでは [共有設定](config.toml) の `approval_policy = "never"` と
+`sandbox_mode = "danger-full-access"` により、承認プロンプトとサンドボックス保護が無効になる。
+第三者が信頼した環境や `.codex/` 自体への書き込みも対象。両値はユーザーの明示依頼がある場合だけ変更する。
+個人の trust・書き込み先・モデルはリポジトリ外の `~/.codex/config.toml` で管理する。
