@@ -159,6 +159,17 @@
         (should (equal (orderless-migemo "abc") (and (equal answer "Abc") "abc")))))
     (should (= calls 5))))
 
+(ert-deftest my-test-deferred-copilot-cc-indent ()
+  "C/C++ の tree-sitter モードで Copilot がタブ幅と字下げ幅を区別する。"
+  :tags '(:deferred)
+  (skip-unless (my/copilot-available-p))
+  (require 'copilot)
+  (require 'c-ts-mode)
+  (dolist (mode '(c-ts-mode c++-ts-mode))
+    (with-temp-buffer
+      (setq-local major-mode mode c-ts-indent-offset 3 tab-width 5)
+      (should (= 3 (copilot--infer-indentation-offset))))))
+
 (ert-deftest my-test-deferred-copilot-idle-delay ()
   "Copilot は入力停止から 0.2 秒待って補完する。"
   :tags '(:deferred)

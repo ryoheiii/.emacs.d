@@ -97,18 +97,7 @@ nil にする。`my/copilot-toggle' から切り替えると custom.el へ保存
 
 (when (my/copilot-available-p)
 
-  ;; copilot / copilot-chat の依存解決は、組み込みで足りるパッケージでも
-  ;; レシピリポジトリに存在すればそちらを優先してクローンする
-  ;; (straight--convert-recipe が built-in へ落ちるのはレシピが見つからないときだけ)。
-  ;; その結果 straight の build が組み込み版を load-path 上で覆い隠し、
-  ;; 24-org.el の `:straight nil' や eglot が使う jsonrpc の前提が崩れる。
-  ;; Emacs 31.1 の組み込み版が要件を満たすものだけ built-in へ固定する。
-  ;;   org           9.8.7  >= 9.4.6  (copilot-chat の要件)
-  ;;   jsonrpc       1.0.29 >= 1.0.14 (copilot の要件)
-  ;;   track-changes 1.5    >= 1.4    (copilot の要件。straight 版 1.5 とコードも同一)
-  ;; transient (0.13.3 >= 0.8.3) も要件を満たすが、magit が使う transient の
-  ;; 差し替えを含めて未検証のため対象にしない。
-  ;; compat / seq は全パッケージ共通の依存のため init.el で固定している。
+  ;; Copilot 経由の取得で Org や Eglot などが使う組み込み版を覆い隠さない。
   (dolist (pkg '(org jsonrpc track-changes))
     (straight-override-recipe (list pkg :type 'built-in)))
 

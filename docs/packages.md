@@ -69,16 +69,18 @@ Emacs 内からは `M-x straight-rebuild-all`。リビルドで新たに生成�
 
 ## 組み込みパッケージの固定
 
-組み込みパッケージは Emacs 本体に同梱されているもの。straight は、組み込みで足りるパッケージでも取得方法の指定（レシピ）があれば
+`use-package` と、その依存先の `bind-key` は Emacs 同梱版を使う。外部パッケージの管理は引き続き straight が担当する。
+straight は、組み込みで足りるパッケージでも取得方法の指定（レシピ）があれば
 repo をクローンし、Emacs はそのクローン版を組み込み版より優先して読み込む。
 次の依存は `straight-override-recipe` で組み込み版（`:type built-in`）に固定している。固定したパッケージは lockfile に載らない。
 
 | パッケージ | 配置 | 依存元 |
 |---|---|---|
 | `compat`、`seq` | `init.el` | vertico、corfu、consult、magit など |
+| `transient` | `init.el` | magit、copilot-chat |
 | `project` | `loads/inits/32-navigation.el` | breadcrumb |
 | `org`、`jsonrpc`、`track-changes` | `loads/inits/35-copilot.el` | copilot、copilot-chat |
 
-`compat` と `seq` は多数のパッケージが依存するため、最初の依存元より前に効くよう `init.el` で固定する。
-Copilot 用の 3 件は Copilot が有効なときだけ固定する。
+複数のモジュールで使う依存は `init.el` で先に固定する。Copilot 専用の依存は Copilot が有効なときだけ固定する。
+`editorconfig` は外部版を使う。Emacs 31.1 同梱版では Copilot が C/C++ の tree-sitter モードで字下げ幅を取得できず、タブ幅を使ってしまう。
 追加したパッケージが、表の依存について組み込み版より新しい版を要求するときは、この表と固定を見直す。

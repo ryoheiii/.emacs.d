@@ -78,7 +78,7 @@ jobs:
             loads/straight/repos
             loads/straight/build
             loads/straight/build-cache.el
-          key: straight-v8-${{ matrix.emacs-version }}-${{ hashFiles('loads/straight/versions/default.el') }}
+          key: straight-v9-${{ matrix.emacs-version }}-${{ hashFiles('loads/straight/versions/default.el') }}
 
       - name: 条件付きパッケージの CI 前提を確認
         run: |
