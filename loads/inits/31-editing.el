@@ -26,7 +26,6 @@
 ;;; コード編集関連
 ;;;; Google C Style - Google の C スタイルガイドを適用
 (use-package google-c-style
-  :straight t
   :hook (c-mode-common . my/google-c-style-setup)
   :config
   (defun my/google-c-style-setup ()
@@ -38,13 +37,11 @@
 
 ;;;; Aggressive Indent - コード編集時の自動インデント調整
 (use-package aggressive-indent
-  :straight t
   :hook (emacs-lisp-mode . aggressive-indent-mode))
 
 ;;;; Smart Newline - 改行時の自動インデントと位置調整
 ;; 参考: https://ainame.hateblo.jp/entry/2013/12/08/162032
 (use-package smart-newline
-  :straight t
   ;; ts モードは c-mode/c++-mode のフックを継承しないため個別に登録する。
   ;; C-m は smart-newline-mode-map が束縛するためグローバルには束縛しない
   ;; （グローバル束縛はフックで限定したモード以外の RET まで置き換えていた）。
@@ -53,7 +50,6 @@
 
 ;;;; move-text - テキスト行の移動機能
 (use-package move-text
-  :straight t
   :bind (("C-M-p" . move-text-up)
          ("C-M-n" . move-text-down)))
 
@@ -66,7 +62,6 @@
 ;; 導入するには M-x irony-install-server（cmake と libclang が必要）。
 ;; eglot 管理下では 18-built-in-package.el の my/eglot-cc-suppress-irony が irony を止める。
 (use-package irony
-  :straight t
   :defer t
   ;; irony-install-server には autoload cookie が無く、irony 本体をロードするまで
   ;; M-x から見えない。かつ未導入環境では my/irony-maybe-enable がロードを止めるため、
@@ -132,7 +127,6 @@ irony 本体と同じく導入先の bin/ を優先し、次に PATH 上を探�
 ;; yasnippet を require するため、無条件ロードにすると yasnippet の遅延が壊れる
 ;; (tests/my-test-packages.el の deferred-features 検査が検出する)。
 (use-package yasnippet-snippets
-  :straight t
   :after yasnippet
   :demand t)
 
@@ -140,7 +134,6 @@ irony 本体と同じく導入先の bin/ を優先し、次に PATH 上を探�
 (require 'my-snippets)
 
 (use-package yasnippet
-  :straight t
   ;; 起動直後から入力を続けても、最初の入力待ちで TAB の判定を有効にする。
   :defer 0
   :hook (((c-mode c++-mode c-ts-mode c++-ts-mode) . my/yas-prefetch-cc)
@@ -168,7 +161,6 @@ irony 本体と同じく導入先の bin/ を優先し、次に PATH 上を探�
 ;; ggtags の xref バックエンドを経由せず、global コマンドを process-file で直接実行し
 ;; 結果を consult-xref → vertico で高速表示する
 (use-package ggtags
-  :straight t
   :defer t
   :hook (((c-mode c++-mode c-ts-mode c++-ts-mode) . ggtags-mode)
          (ggtags-mode . my/gtags-use-cached-capf))
@@ -212,7 +204,6 @@ irony 本体と同じく導入先の bin/ を優先し、次に PATH 上を探�
 ;;; 複数編集
 ;;;; Multiple Cursors - 複数カーソルによる編集機能
 (use-package multiple-cursors
-  :straight t
   ;; 遅延ロードする。本体を起動時にロードすると初回描画までに約 170ms を要し、
   ;; これは外部パッケージが起動経路で消費する時間の 82% を占めていた
   ;; （docs/eval/7-elpaca-ceiling/ の実測）。
@@ -258,13 +249,11 @@ irony 本体と同じく導入先の bin/ を優先し、次に PATH 上を探�
 
 ;;;; Expand Region - 選択範囲をインクリメンタルに拡大・縮小
 (use-package expand-region
-  :straight t
   :bind (("C-," . er/expand-region)))
 
 ;;;; symbol-overlay - シンボルのハイライトと置換
 ;; ※ Auto Highlight Symbol の ahs-edit-mode が Emacs 29 で正常に動作しないため置き換え
 (use-package symbol-overlay
-  :straight t
   :hook (prog-mode . symbol-overlay-mode)
   :bind (("<f3>"    . symbol-overlay-put)                   ; シンボルの永続ハイライトをトグル
          ("<f4>"    . symbol-overlay-remove-all)            ; ハイライトを全解除

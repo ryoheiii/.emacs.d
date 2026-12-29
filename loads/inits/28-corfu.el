@@ -6,7 +6,6 @@
 
 ;;; Corfu - 補完 UI
 (use-package corfu
-  :straight t
   :init (global-corfu-mode)
   :bind
   (("C-M-i" . completion-at-point)
@@ -74,7 +73,6 @@
 
 ;;; Cape - `corfu` の補完バックエンド
 (use-package cape
-  :straight t
   :hook ((emacs-lisp-mode . my/set-elisp-capf)
          (after-init . my/global-capf))
   :custom

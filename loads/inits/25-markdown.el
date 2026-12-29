@@ -14,7 +14,6 @@
   "初回変換時に引数を補う既定値。利用者のコマンドとは eq で区別する。")
 
 (use-package markdown-mode
-  :straight t
   :init
   ;; 既定値の選択で複数の変換コマンドを探索する前に設定する。
   (defvar markdown-command my/markdown-default-command)
@@ -55,7 +54,6 @@
 
 ;;; markdown-toc - 目次生成
 (use-package markdown-toc
-  :straight t
   :after markdown-mode
   :hook ((markdown-mode . markdown-toc-mode))          ; 目次操作用のマイナーモード
   :bind (:map markdown-mode-map
@@ -65,7 +63,6 @@
 
 ;;; pandoc-mode - Markdown を他の形式に変換
 (use-package pandoc-mode
-  :straight t
   :commands (pandoc-mode)
   :custom
   (pandoc-data-dir (if (file-directory-p (my-set-emacs "pandoc-mode/"))

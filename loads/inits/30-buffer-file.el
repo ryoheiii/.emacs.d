@@ -26,7 +26,6 @@
 ;; 従来は window-setup-hook のリサイズ経路が偶然描画していた。同関数と同じ条件・フック
 ;; 構成にし、描画だけはその場で行う。
 (use-package dashboard
-  :straight t
   ;; :hook から参照する関数は :preface で定義する (:init だと多重定義警告が出る)
   :preface
   (defun my/dashboard-setup ()
@@ -64,7 +63,6 @@
 
 ;;; recentf-ext - recentf の拡張機能
 (use-package recentf-ext
-  :straight t
   :after recentf)
 
 ;;; pixel-scroll - ピクセル単位のスムーズなスクロール(組み込み)
@@ -79,7 +77,6 @@
 
 ;;; anzu - 検索・置換時にマッチ数や現在位置を表示
 (use-package anzu
-  :straight t
   :hook (after-init . global-anzu-mode)
   :custom
   (anzu-mode-lighter "")                    ; モードラインの表示を非表示

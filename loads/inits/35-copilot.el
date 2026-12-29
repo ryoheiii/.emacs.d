@@ -289,7 +289,6 @@ prog-mode のバッファを開くたびにエラーになる。導入は M-x co
 ;;;; request - copilot-chat の依存パッケージ
   (use-package request
     :no-require t
-    :straight t
     :defer t
     :custom
     (request-storage-directory (my-set-history "request/")))

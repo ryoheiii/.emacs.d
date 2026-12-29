@@ -318,23 +318,17 @@ test-cpp-config: | prepare-straight
 		-l "$(TESTS_DIR)/my-test-cpp-lane.el" \
 		-f my-test-cpp-lane-run
 
-test-setup:
-	@set -eu; \
-	test_home="$$(mktemp -d)"; \
-	test -n "$$test_home"; \
-	trap 'find "$$test_home" -depth -delete' EXIT; \
-	EMACS_SETUP_TEST_SANDBOX=1 HOME="$$test_home" ./test-emacs-setup.sh
-
-# テスト基盤と lint 基盤が、失敗を成功と誤判定しないことを故障注入で検査する。
-# 子として test-emacs-setup.sh を何度も起動するため、test-setup と同じ隔離 HOME を渡す。
+# 故障注入でも test-emacs-setup.sh を呼ぶため、各検査を別々の HOME で実行する。
+test-setup: test-emacs-setup.sh
+test-guards: tests/my-test-guards.sh
 # レシピに $(MAKE) を直接書くと make -n でも検査が実行される。
 test-guards: export MAKE := $(MAKE)
-test-guards:
+test-setup test-guards:
 	@set -eu; \
 	test_home="$$(mktemp -d)"; \
 	test -n "$$test_home"; \
 	trap 'find "$$test_home" -depth -delete' EXIT; \
-	EMACS_SETUP_TEST_SANDBOX=1 HOME="$$test_home" ./tests/my-test-guards.sh
+	EMACS_SETUP_TEST_SANDBOX=1 HOME="$$test_home" ./$<
 
 .PHONY: test-shell test-emacs
 test: test-shell test-emacs

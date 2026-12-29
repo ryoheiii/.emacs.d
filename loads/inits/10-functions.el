@@ -4,13 +4,12 @@
 
 ;;; Code:
 
-;; 遅延ロード先とプラットフォーム固有定義をコンパイラへ伝える。
+;; 遅延ロード先の定義をコンパイラへ伝える。
 (declare-function package-built-in-p "package")
 
 ;;; `straight.el` 判定
 (defun my/should-use-straight (package)
-  "指定した PACKAGE が `straight.el` で管理すべきかを判定する関数。
-`t` なら `straight t`、`nil` なら `straight nil` を追加すべき。"
+  "PACKAGE を straight.el で管理するなら t、組み込みなら nil を返す。"
   (interactive
    (list (intern (completing-read "パッケージ名: " obarray))))
   (require 'package)
@@ -18,13 +17,11 @@
          ;; lisp-directory はコアライブラリの配置先を指す組み込み変数。
          (is-built-in (or (package-built-in-p package)
                           (and library (file-in-directory-p library lisp-directory)))))
-    (if is-built-in
-        (progn
-          (message "%s は Emacs に組み込み済みです。`:straight nil` を指定してください。" package)
-          nil)
-      (progn
-        (message "%s は外部パッケージです。`:straight t` を指定してください。" package)
-        t))))
+    (message (if is-built-in
+                 "%s は Emacs に組み込み済みです。`:straight nil` を指定してください。"
+               "%s は外部パッケージです。既定で straight.el が管理します。")
+             package)
+    (not is-built-in)))
 
 ;;; ファイル関連
 ;;;; ファイルパス・ファイル名をキルリングへ保存

@@ -10,7 +10,6 @@
 
 ;;; Magit - Git の状態確認と操作
 (use-package magit
-  :straight t
   :custom
   ;; 全角の説明も実表示幅で列揃えする。:custom は遅延ロード前に適用され、
   ;; Magit を開かず Copilot Chat を使う場合にも同じ Transient 設定が届く。
@@ -234,7 +233,6 @@
 
 ;;; Diff-hl - 変更点を表示 (git-gutter の置き換え)
 (use-package diff-hl
-  :straight t
   :defer 1
   :preface
   ;; 上流の共有予約が死んだバッファを指すと、別ファイルの初回更新も止まる。
@@ -279,7 +277,6 @@
 
 ;;; Difftastic - 構文を考慮した差分表示を Magit から呼ぶ
 (use-package difftastic
-  :straight t
   :bind (:map magit-blame-read-only-mode-map
               :package magit-blame
               ("D" . difftastic-magit-show)
@@ -292,7 +289,6 @@
 
 ;;; Dsvn - SVN 管理ツール
 (use-package dsvn
-  :straight t
   :defer t
   :commands (svn-status svn-update))
 
