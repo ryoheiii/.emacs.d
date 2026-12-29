@@ -5,64 +5,20 @@ allowed-tools: Bash, Read, Grep, Glob, Edit, Write, Agent
 disable-model-invocation: true
 ---
 
-ドキュメントを実装の実態（真実源）と突き合わせ、乖離を修正する。
-憶測で記述を追加せず、実在しないファイル・手順への参照を作らない。
+対象の記述を実装と照合する。監査だけの依頼なら相違点を報告する。
+修正依頼では指定された文書だけを直す。実装側の問題は変更せず報告する。
 
-## 対象ホワイトリストと真実源
+## 対象と確認先
 
-| 文書 | 真実源 |
+| 文書 | 確認先 |
 |---|---|
-| `README.md` | `early-init.el` / `init.el` / `loads/inits/` の実ファイル / `Makefile` / `emacs-setup.sh` |
-| `docs/architecture.md` | 起動シーケンス実装・実ディレクトリ構成・`loads/inits/` の実ファイル・パスヘルパー定義 |
-| `docs/keybindings.md` | `loads/inits/*.el` と `loads/site-elisp/my-*.el` の実バインド定義 |
-| `docs/cpp.md` | `18-built-in-package.el` / `19-language-modes.el` / `31-editing.el` / `my-gtags.el` |
-| `docs/packages.md` | `early-init.el` の straight 設定 / `emacs-setup.sh` / `loads/straight/versions/default.el` |
-| `docs/testing.md` | `Makefile` のターゲット定義 / `tests/` の実ファイル / `.github/workflows/` |
-| `AGENTS.md` | 実在ファイル・実在コマンド・`.claude/rules/*.md` |
-| `.claude/rules/codebase-map.md` | 起動シーケンス実装・実ディレクトリ構成・パスヘルパー定義 |
-| `.claude/rules/verification.md` | `Makefile` のターゲット定義 |
-| `.claude/rules/` のその他 | 対応する実装・設定ファイル |
-| `.codex/README.md` | `.codex/` の実構成・`AGENTS.md` |
+| `README.md`、`docs/architecture.md` | 起動設定、実ディレクトリ、パスヘルパー、Makefile、セットアップ |
+| `docs/keybindings.md`、`docs/cpp.md` | `loads/inits/` の実バインド・モード設定と `loads/site-elisp/` の処理 |
+| `docs/packages.md` | `early-init.el`、`emacs-setup.sh`、`loads/straight/versions/default.el` |
+| `docs/testing.md` | `Makefile`、`tests/`、`.github/workflows/` |
+| `AGENTS.md`、`.claude/rules/*.md`、`.codex/README.md` | 対応する実装、設定、コマンドと共通規約 |
 
-上記以外のファイルはこのスキルの対象外とする。`$ARGUMENTS` で対象を指定できる。
-会話で指定された範囲も対象指定として扱う。全体の書き直し依頼なら表の範囲で進め、
-対象が結果を左右するほど曖昧な場合だけ確認する。
-
-## 手順
-
-### 1. 実態の読み取り
-
-対象文書の主張に関係する真実源だけを読む。確認対象の例:
-
-- `loads/inits/` の実ファイル一覧と番号帯
-- `Makefile` のターゲット一覧（`rg '^[a-z-]+:' Makefile`）
-- `emacs-setup.sh` のオプション一覧
-- 文書が参照しているパス・コマンド・キーバインド
-
-### 2. 乖離の検出
-
-文書の記述と実態を突き合わせ、乖離リストを作る（記載箇所 / 現状の記述 / 実態 / 対処案）。
-機械的に確認できるものは Bash で確認する:
-
-- 記載パスの実在（`test -e`）
-- make ターゲットの実在
-- 文書間リンク・参照先の実在
-
-### 3. 書き換え
-
-- 修正依頼の範囲内なら編集・検証まで進める。監査だけの依頼なら乖離の報告で完了する。
-- 日本語で記述し、既存の文体・構成に合わせる。
-- 規約が文書間で重複している場合は、正本（`AGENTS.md` または `.claude/rules/*.md`）へ
-  集約し、他方は参照に置き換える（AGENTS.md の単一情報源原則）。
-- 実装の変更はしない。実装側が誤っていると思われる場合は報告に留める。
-
-### 4. 検証
-
-- Step 2 の機械チェックを書き換え後に再実行し、新たな乖離が無いことを確認する。
-- `git diff` で意図しない編集が無いことを確認する。
-
-### 5. コミットと報告
-
-- コミットする場合は `docs/` プレフィックスのブランチで `docs(scope): 要約` 形式にする
-  （main へ直接コミットしない）。
-- 修正した乖離、書き換えの要約、残した課題（実装側の疑義を含む）を報告する。
+全体の依頼でも対象は表の範囲に限る。`$ARGUMENTS` または会話で対象を絞れる。
+必要な資料だけを読み、重複は正本への参照に置き換える。
+更新後にリンク・パス・コマンド・make ターゲットの実在と差分を確認し、修正内容と残る課題を報告する。
+文書専用ブランチは `docs/`、コミットは `docs(scope): 要約` を使う。
