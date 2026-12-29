@@ -72,7 +72,6 @@ FORMAT-FUNCTION と FULL-KEY による標準の翻訳・装飾・非表示を維
 
 ;;; Free-keys - 未使用のキーバインドを表示
 (use-package free-keys
-  :defer t
   :commands (free-keys))
 
 ;;; undo-fu-session - undo 情報を Emacs 終了後も保持
@@ -80,7 +79,6 @@ FORMAT-FUNCTION と FULL-KEY による標準の翻訳・装飾・非表示を維
   ;; Codeberg へ接続できない環境でも、同じ lockfile のコミットを取得する。
   :straight (:host github :repo "emacsmirror/undo-fu-session"
              :local-repo "emacs-undo-fu-session")
-  :defer t
   :functions (undo-fu-session-make-file-name)
   :preface
   (defun my/undo-session-file-name (file extension)
@@ -114,7 +112,6 @@ FORMAT-FUNCTION と FULL-KEY による標準の翻訳・装飾・非表示を維
              :type git
              :host github
              :repo "blue0513/stopwatch") ; https://github.com/blue0513/stopwatch
-  :defer t
   :commands (stopwatch-start stopwatch-stop stopwatch-restart stopwatch-pause))
 
 (provide '34-misc)

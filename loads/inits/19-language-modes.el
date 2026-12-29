@@ -178,8 +178,6 @@ cc-mode に留まる。c-ts-mode.el はロード時に `treesit-major-mode-remap
 
 (use-package c-ts-mode
   :straight nil
-  ;; 起動経路で require しない（treesit.el まで読み込まれ起動が重くなるため）
-  :defer t
   ;; use-package はバイトコンパイル時にパッケージを先読みする。参照は my-c-ts-edit.el の
   ;; 宣言で解決できるため、treesit.el を含む先読みも止める。
   :no-require t

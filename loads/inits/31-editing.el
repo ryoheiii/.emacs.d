@@ -62,7 +62,6 @@
 ;; 導入するには M-x irony-install-server（cmake と libclang が必要）。
 ;; eglot 管理下では 18-built-in-package.el の my/eglot-cc-suppress-irony が irony を止める。
 (use-package irony
-  :defer t
   ;; irony-install-server には autoload cookie が無く、irony 本体をロードするまで
   ;; M-x から見えない。かつ未導入環境では my/irony-maybe-enable がロードを止めるため、
   ;; サーバー導入前は到達できなくなる。autoload を張って M-x 単独で呼べるようにする。
@@ -161,7 +160,6 @@ irony 本体と同じく導入先の bin/ を優先し、次に PATH 上を探�
 ;; ggtags の xref バックエンドを経由せず、global コマンドを process-file で直接実行し
 ;; 結果を consult-xref → vertico で高速表示する
 (use-package ggtags
-  :defer t
   :hook (((c-mode c++-mode c-ts-mode c++-ts-mode) . ggtags-mode)
          (ggtags-mode . my/gtags-use-cached-capf))
   :bind (:map ggtags-mode-map
