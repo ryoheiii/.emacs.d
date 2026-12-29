@@ -1,115 +1,46 @@
 <!-- -*- gfm -*- -->
-# ファイル構成
+# 設定ファイルとデータの保存先
 
-共通の設定を変更するときは下の設定モジュール一覧から対象を探す。この PC だけの設定を書く場所は
-README の [環境ごとの設定](../README.md#環境ごとの設定) を参照。
+このマシンだけで変更する場合は [環境ごとの設定](../README.md#環境ごとの設定) を参照してください。
+共通の設定を変えるときは、まず [loads/inits/](../loads/inits/) から該当するファイルを開きます。
+
+## 変更したい機能から探す
+
+| 変更したいもの | 主な設定ファイル |
+|---|---|
+| 保存・画面表示・共通キー | [00-core](../loads/inits/00-core.el) · [01-ui](../loads/inits/01-ui.el) · [02-keybindings](../loads/inits/02-keybindings.el) |
+| Eglot・C/C++ の編集・タグ検索 | [18-built-in-package](../loads/inits/18-built-in-package.el) · [19-language-modes](../loads/inits/19-language-modes.el) · [31-editing](../loads/inits/31-editing.el) |
+| 日本語入力・Org・Markdown | [21-ime](../loads/inits/21-ime.el) · [24-org](../loads/inits/24-org.el) · [25-markdown](../loads/inits/25-markdown.el) |
+| 候補の選択・検索・入力補完 | [26-vertico](../loads/inits/26-vertico.el) · [27-consult](../loads/inits/27-consult.el) · [28-corfu](../loads/inits/28-corfu.el) |
+| ファイル・移動・Git・Copilot | [30-buffer-file](../loads/inits/30-buffer-file.el) · [32-navigation](../loads/inits/32-navigation.el) · [33-vcs](../loads/inits/33-vcs.el) · [35-copilot](../loads/inits/35-copilot.el) |
+
+機能ごとのキーやフックも各設定ファイルにあります。まとまった処理は [loads/site-elisp/](../loads/site-elisp/) の `my-*.el` に分けています。
+たとえば C/C++ の呼び出し階層の取得は [my-lsp-nav.el](../loads/site-elisp/my-lsp-nav.el)、GNU Global の検索は [my-gtags.el](../loads/site-elisp/my-gtags.el) で確認できます。
 
 ## 起動シーケンス
 
-```text
-early-init.el         OS 判定、保存先の準備、custom/custom.el の読み込み、straight.el の準備、起動中の画面表示の抑制
-    ↓
-init.el               loads/site-elisp/ を load-path へ追加、組み込み use-package の読み込み、init-loader の起動
-    ↓
-loads/inits/NN-*.el   init-loader が番号順に読み込む設定モジュール
-```
+1. [early-init.el](../early-init.el) がデータの保存先を用意し、`custom/custom.el` を読み、straight.el を準備します。
+2. [init.el](../init.el) が `loads/site-elisp/` をライブラリの検索先に加え、Emacs 同梱の use-package と、straight.el で導入した init-loader を読み込みます。
+3. init-loader が `loads/inits/` の設定を番号順に読みます。最後に上書きしたい設定は `loads/inits/99-private.el` に置きます。
 
-読み込みエラーがあったときだけ `*init log*` バッファが表示される（手動で見るには `M-x init-loader-show-log`）。
-`load-path` は、Emacs が Elisp ライブラリを読み込むときに探すディレクトリの一覧。
+設定の読み込みでエラーが出たら `*init log*` を確認してください。`M-x init-loader-show-log` で再表示できます。
 
 ## ディレクトリ構成
 
-表の「gitignored」は Git の追跡対象外という意味で、他の環境へ clone してもコピーされない。
+[custom/](../custom/README.md) には個人設定とスニペット、Markdown の表示用ファイルがあります。
+[パッケージ](packages.md)は `loads/straight/` に入り、Git で管理するのは版を記録した `versions/default.el` だけです。
 
-| パス | 用途 | Git |
-|---|---|---|
-| `loads/inits/` | 番号付き設定モジュール | 管理 |
-| `loads/site-elisp/` | 自作の Elisp ライブラリ（`load-path` に含まれる） | 一部（`my-*.el` だけ管理） |
-| `loads/straight/` | straight.el のリポジトリとビルド成果物（[パッケージ管理](packages.md)） | 一部（lockfile `versions/default.el` だけ管理） |
-| `custom/` | `custom.el`、個人スニペット、Markdown プレビュー用の CSS / JS（[custom/README.md](../custom/README.md)） | 一部（`custom.el` と `snippets/` は gitignored） |
-| `var/state/` | 保持する実行時データ。履歴、ブックマーク、undo、プロジェクト一覧、Transient 設定、URL Cookie、保存したチャット、`database/` | gitignored |
-| `var/backup/` | バックアップと自動保存 | gitignored |
-| `var/packages/` | tree-sitter 文法（`tree-sitter/`）、Copilot language server（`copilot/`）、irony-server（`irony/`） | gitignored |
-| `var/cache/` | 再作成できるデータ。ネイティブコンパイル（`eln-cache/`）、URL、Copilot Chat のトークン・モデル一覧、ベンチ作業領域（`bench/`） | gitignored |
-| `var/tmp/` | Emacs の `temporary-file-directory`。`make-temp-file` などが作る一時ファイル | gitignored |
-| `tests/` | 回帰テストと起動コスト計測 | 管理 |
-| `docs/` | ドキュメント（`docs/eval/` は過去の計測記録と生ログ） | 管理 |
-| `.github/workflows/` | Linux の回帰テスト | 管理 |
-| `.claude/` | 共通の規約・スキルと Claude Code の設定 | 一部（ローカル設定・作業領域は gitignored） |
-| `.codex/` | Codex の設定と共通スキルへのリンク | 管理 |
+実行中に作られるデータは `var/` に集まります。Git には含まれません。
 
-設定値・フック・キーバインドは `loads/inits/` に置き、まとまった処理は
-`loads/site-elisp/` に置く。短い補助関数は設定のそばに残し、処理を追うためのファイル移動を増やさない。
-`emacs-setup.sh` は単独で実行できる入口、`test-emacs-setup.sh` はその検証としてルートに置く。
-
-## 実行時データの扱い
-
-`var/` は実行中に変わるデータの保存先。履歴・設定値は `state/`、再作成できるデータは `cache/` に置く。
-`var/` と直下の 5 ディレクトリは新規作成時に所有者専用（Unix では `0700`）とし、既存の権限は変えない。
-Copilot Chat はトークンの保存先をほかのユーザーが使える場合、警告して無効にする。
-設定からのパス構築には [パスヘルパー](../.claude/rules/codebase-map.md#パスヘルパー関数) を使う。
-
-Customize と `enable-command` / `disable-command` は `custom/custom.el` に保存する。
-EWW のブックマーク、IELM の履歴、Org ID 一覧、Pandoc の共通設定は `var/state/`、
-Org のキャッシュは `var/cache/org-persist/` を使う。旧配置の `.org-id-locations` と
-`pandoc-mode/` がある場合は相対参照を保つため、それぞれ元の場所で使い続ける。
-
-Emacs 内の一時ファイルは `var/tmp/` を使う。外部ツールの `TMPDIR`、OS のソケット、
-GitHub の共有認証ファイル（`~/.config/github-copilot/`）は各ツールの保存先を使う。
-下書きの自動保存は復旧用に `var/backup/` に残す。ローカルファイルのロックは `var/tmp/` に置き、
-同じ PC でこの設定を使う Emacs 同士の編集競合を検出する。TRAMP ではロックを作らない。
-
-`var/` と `loads/straight/` は手で編集しない。削除は Emacs を終了してから
-[クリーンアップ](../README.md#クリーンアップ) のコマンドで行う。
-キャッシュだけを消す場合は `./emacs-setup.sh --clean-cache` を使う。
-
-## 設定モジュール（`loads/inits/`）
-
-init-loader は 2 桁の数字で始まるファイルを番号順に読み込み、その後に環境に応じて `linux-` / `nw-`（端末）
-で始まるファイルも読み込む（現在は無い）。00〜19 はコア・UI・キー・自作コマンド・組み込みパッケージ・言語モード、
-20〜35 は外部パッケージ（機能別）、99 は環境固有の設定。
-
-| ファイル | 内容 |
+| 保存先 | 主な内容 |
 |---|---|
-| `00-core.el` | 文字コード、バックアップ、保存時の処理、基本動作 |
-| `01-ui.el` | UI、フォント、フレーム |
-| `02-keybindings.el` | グローバルキーバインド |
-| `10-functions.el` | 自作コマンド（ウィンドウ操作、ファイル名コピー） |
-| `18-built-in-package.el` | 組み込みパッケージ（eglot、treesit、tab-bar、自動保存など） |
-| `19-language-modes.el` | 言語モード（cc-mode / c-ts-mode の振り分け、折りたたみ） |
-| `21-ime.el` | 日本語入力（Mozc） |
-| `22-theme.el` | テーマとモードライン（doom-themes、doom-modeline） |
-| `23-visual.el` | 視覚効果（pulsar、nerd-icons、rainbow-delimiters など） |
-| `24-org.el` | Org（TODO キーワードと完了時刻の記録） |
-| `25-markdown.el` | Markdown（markdown-mode、markdown-toc、pandoc-mode） |
-| `26-vertico.el` | ミニバッファ補完（vertico、marginalia） |
-| `27-consult.el` | 検索・絞り込み（consult、embark、orderless） |
-| `28-corfu.el` | バッファ内補完（corfu、corfu-terminal、cape） |
-| `29-scoring.el` | 候補の並び順と履歴（prescient、flx） |
-| `30-buffer-file.el` | バッファ・ファイル（recentf、dashboard、anzu、xclip） |
-| `31-editing.el` | 編集とタグナビゲーション（google-c-style、irony、ggtags、yasnippet、multiple-cursors など） |
-| `32-navigation.el` | ナビゲーションとスペルチェック（migemo、neotree、breadcrumb、flyspell） |
-| `33-vcs.el` | バージョン管理（magit、diff-hl、difftastic） |
-| `34-misc.el` | ユーティリティ（which-key、vundo、undo-fu-session） |
-| `35-copilot.el` | AI 補完（copilot、copilot-chat） |
-| `99-private.el` | この環境だけの設定（gitignored） |
+| `var/state/` | 操作・編集履歴、ブックマーク、プロジェクト一覧、保存したチャット |
+| `var/backup/` | バックアップ、復旧用の自動保存ファイル |
+| `var/packages/` | tree-sitter 文法、Copilot サーバー、irony-server |
+| `var/cache/` | ネイティブコンパイルの結果、URL キャッシュ、Copilot Chat のトークン |
+| `var/tmp/` | Emacs の一時ファイル、ローカルファイルの編集ロック |
 
-## 自作ライブラリ（`loads/site-elisp/`）
+`var/` と上の 5 ディレクトリは新規作成時に所有者専用（`0700`）になります。既存の権限は変わりません。
+ロックは同じ保存先を使う Emacs 同士で有効です。TRAMP では作りません。外部ツールの `TMPDIR` も変更しません。
 
-| ファイル | 内容 |
-|---|---|
-| `my-c-ts-edit.el` | C/C++ ts モードの自動改行、空白削除、入力途中のインデント。`19-language-modes.el` から読み込む |
-| `my-gtags.el` | `C-t` のタグナビゲーション。`C-t d` / `C-t u` は LSP 優先で GNU Global へフォールバック、ほかは GNU Global（[タグナビゲーション](cpp.md#タグナビゲーション)） |
-| `my-lsp-nav.el` | `C-t c` / `e` / `t` / `o` / `s` の呼び出し階層・型階層・ヘッダ/ソース切替・横断シンボル検索（[コードリーディング補助](cpp.md#コードリーディング補助)） |
-| `my-markdown.el` | Markdown の編集補助と HTML 出力。mdh を優先し、無ければ Pandoc を使う |
-| `my-node-path.el` | fnm、nvm、オフライン導入先からの Node.js 検出。`35-copilot.el` が可用性判定の前に呼ぶ |
-| `my-runtime.el` | 実行時データを上書きせず、用途別の保存先へ配置する。`early-init.el` が絶対パスで読み込む |
-| `my-snippets.el` | 個人スニペットの配置解決と初期化。`31-editing.el` から読み込む |
-| `my-treesit.el` | tree-sitter 文法の取得元と導入コマンド |
-
-`my-c-ts-edit.el`、`my-node-path.el`、`my-snippets.el` は補助処理の定義を持つ。
-モードの有効化や PATH の更新は、設定モジュールから必要な関数を呼ぶ時点で行う。
-これらを読み込んでも、c-ts-mode・treesit・yasnippet・Copilot 本体の遅延ロードは維持される。
-
-設定を書き足すときの規約（番号帯、`use-package` の書き方、パスヘルパー、端末（`emacs -nw`）での動作を保つ条件）は
-[AGENTS.md の「変更に応じて読む規約」](../AGENTS.md#変更に応じて読む規約) から該当する規約を開く。変更後の検証は [テスト](testing.md)。
+[キャッシュを消す](../README.md#クリーンアップ) · [変更をテストする](testing.md) · [作業別の規約](../AGENTS.md#作業別に読む資料)
