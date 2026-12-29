@@ -167,6 +167,25 @@ point の後ろに空白以外が残る行では何もしない。cc-mode の cl
 
 ;;; モードへの適用と関数見出し
 
+(defun my/c-ts--propertize-quotes (beg end)
+  "BEG から END の範囲で、数値の桁区切りと生文字列内の引用符を区切りから除く。"
+  ;; electric-layout は個別の改行規則より先に syntax-ppss で文字列内か判定する。
+  ;; 範囲外にある生文字列の開始もパーサーから見えるようにする。
+  (save-restriction
+    (widen)
+    (goto-char beg)
+    ;; 先頭からの走査で生文字列がなければ、通常の二重引用符のノード検索を省く。
+    (let* ((case-fold-search nil)
+           (quotes (if (and (derived-mode-p 'c++-ts-mode)
+                            (or (> beg (point-min)) (search-forward "R\"" end t)))
+                       "['\"]" "'")))
+      (goto-char beg)
+      (while (re-search-forward quotes end t)
+        (let ((pos (1- (point))))
+          (when (member (treesit-node-type (treesit-node-at pos))
+                        '("number_literal" "raw_string_content"))
+            (put-text-property pos (point) 'syntax-table '(1))))))))
+
 (defun my/c-ts-outline-predicate (node)
   "NODE が関数定義なら non-nil (outline の見出し判定).
 c-ts-mode 既定の `c-ts-mode--outline-predicate' は function_declarator (名前と
@@ -178,6 +197,10 @@ c-ts-mode 既定の `c-ts-mode--outline-predicate' は function_declarator (名�
 
 (defun my/c-ts-mode-setup ()
   "C/C++ ts モード共通の設定（cc-mode 側の `my/cc-mode-setup' と対応）."
+  (when (treesit-parser-list)
+    (if syntax-propertize-function
+        (add-function :after (local 'syntax-propertize-function) #'my/c-ts--propertize-quotes)
+      (setq-local syntax-propertize-function #'my/c-ts--propertize-quotes)))
   ;; outline の見出しを関数定義ノード全体にする (理由は my/c-ts-outline-predicate)
   (setq-local treesit-outline-predicate #'my/c-ts-outline-predicate)
   ;; google-c-style 相当の差分は 31.1 の上書き規則へ置く。標準規則より先に評価され、
@@ -283,6 +306,8 @@ ERROR へ落とすため、既定の規則が桁 0 しか返せなくなる。�
       ;; ERROR 状態でも access_specifier は照合できるため ERROR 規則より前へ置く
       ;; （順序を逆にすると入力途中だけ 1 段深くなる）。
       ((node-is "access_specifier") parent-bol ,half)
+      ;; 生文字列の本文と閉じ区切りの行頭の空白も、文字列の一部として保つ。
+      ((parent-is "raw_string_") no-indent)
       ;; 入力途中で構文木が壊れている間の桁（`my/c-ts-error-context-p' を参照）
       (my/c-ts-error-context-p column-0 my/c-ts-error-offset)
       ;; snapshot の直前アクセス指定子規則より、クラス・構造体の閉じ括弧を優先する。

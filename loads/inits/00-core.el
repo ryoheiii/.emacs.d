@@ -74,17 +74,39 @@ idle 自動保存では光らせない。"
 (defvar my/preserve-trailing-whitespace nil
   "変換結果をそのまま保存する間は non-nil。")
 
+(defun my/raw-file-p ()
+  "無変換で開いたか、保存時にバイト列をそのまま保つバッファなら non-nil。"
+  (or find-file-literally
+      (and buffer-file-coding-system
+           (memq (coding-system-base buffer-file-coding-system) '(no-conversion raw-text)))))
+
+(defun my/save-without-raw-newline (save &rest args)
+  "無変換のファイルには、メジャーモードが要求する最終改行も加えない。"
+  ;; 最終改行の挿入は before-save-hook より早い。保存時だけ設定を変える。
+  (with-current-buffer (or (buffer-base-buffer) (current-buffer))
+    (if (my/raw-file-p)
+        (let ((require-final-newline nil)) (apply save args))
+      (apply save args))))
+(advice-add 'basic-save-buffer :around #'my/save-without-raw-newline)
+
 (defun my/delete-trailing-whitespace-except-markdown ()
   "明示保存時に行末の空白を削除する。
-無変換で開いたファイルのバイト列、Markdown の改行、パッチの空白は保持する。"
+無変換ファイル、Markdown、パッチ、C++ の生文字列では空白を保持する。"
   (unless (or my/auto-save-visited-in-progress
               my/preserve-trailing-whitespace
-              find-file-literally
-              ;; 通常の find-file でもバイナリと判定される場合がある。
-              (and buffer-file-coding-system
-                   (memq (coding-system-base buffer-file-coding-system) '(no-conversion raw-text)))
+              (my/raw-file-p)
               (derived-mode-p 'markdown-mode 'diff-mode))
-    (delete-trailing-whitespace)))
+    (save-match-data
+      (save-excursion
+        (goto-char (point-min))
+        (let ((start (point)) (case-fold-search nil))
+          ;; 生文字列内の空白は値の一部。その行を避けて標準の削除処理を使う。
+          (when (and (derived-mode-p 'c++-mode 'c++-ts-mode) (search-forward "R\"" nil t))
+            (while (re-search-forward "\\s-$" nil t)
+              (when (nth 3 (syntax-ppss))
+                (delete-trailing-whitespace start (line-beginning-position))
+                (setq start (point)))))
+          (delete-trailing-whitespace start))))))
 (add-hook 'before-save-hook #'my/delete-trailing-whitespace-except-markdown)
 
 ;;;; 全フレームのフォーカスアウト時に自動保存して GC

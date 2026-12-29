@@ -1234,8 +1234,9 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
   "無変換で開いたファイルは明示保存時も空白・改行を含めて保持する。"
   :tags '(:audit)
   (dolist (coding '(literal binary raw-text))
-    (let ((file (make-temp-file "my-test-literal-"))
-          (bytes (unibyte-string 65 32 32 10 0 255 9 10 10))
+    ;; text-mode が最終改行を要求する拡張子でも、末尾の NUL の後に改行を足さない。
+    (let ((file (make-temp-file "my-test-literal-" nil ".txt"))
+          (bytes (unibyte-string 65 32 32 10 0 255 9 10 10 0))
           buffer)
       (unwind-protect
           (progn
@@ -1244,13 +1245,16 @@ DEFINITION が非 nil なら、その関数で検索結果を整形する。"
             (let ((coding-system-for-read (unless (eq coding 'literal) coding)))
               (setq buffer (find-file-noselect file nil (eq coding 'literal))))
             (with-current-buffer buffer
-              (goto-char (point-min))
-              (insert "B")
-              (save-buffer))
+              ;; 間接バッファから保存しても、元のバッファに最終改行を追加しない。
+              (dolist (view (list buffer (clone-indirect-buffer nil nil)))
+                (with-current-buffer view
+                  (goto-char (point-min))
+                  (insert "B")
+                  (save-buffer))))
             (with-temp-buffer
               (set-buffer-multibyte nil)
               (insert-file-contents-literally file)
-              (should (equal (buffer-string) (concat "B" bytes)))))
+              (should (equal (buffer-string) (concat "BB" bytes)))))
         (when (buffer-live-p buffer)
           (with-current-buffer buffer (set-buffer-modified-p nil))
           (kill-buffer buffer))

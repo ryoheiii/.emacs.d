@@ -14,8 +14,8 @@
   :config
   ;; 入力文字を抽出
   (defun my/store-input-query (string &rest _args)
-    "現在の補完入力から空白を除き、スコア計算用に保存する。"
-    (setq my/input-query (replace-regexp-in-string " " "" string)))
+    "現在の補完入力から文字属性と空白を除き、スコア計算用に保存する。"
+    (setq my/input-query (string-replace " " "" (substring-no-properties string))))
   (advice-add 'completion-all-completions :before #'my/store-input-query)
 
   ;; スコアのキャッシュ

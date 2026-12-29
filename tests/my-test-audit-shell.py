@@ -989,7 +989,9 @@ exit 18
                 result = self.setup_cmd('--uninstall-node')
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue(sentinel.is_file())
-                active.unlink(missing_ok=True)
+                self.assertTrue(active.is_symlink())
+                self.assertEqual(active.readlink(), target)
+                active.unlink()
 
     def test_node_install_preserves_linked_install_base(self):
         """導入先のリンクをたどって別の場所の同版を置き換えない。"""
@@ -1016,11 +1018,13 @@ exit 18
         target = external / 'node-v22.0.0-linux-x64'
         target.mkdir(parents=True)
         base.symlink_to(external)
-        (self.home / '.local/node').symlink_to(base / target.name)
+        active = self.home / '.local/node'
+        active.symlink_to(base / target.name)
         result = self.setup_cmd('--uninstall-node')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(target.is_dir())
         self.assertTrue(base.is_symlink())
+        self.assertTrue(active.is_symlink())
 
     def test_uninstall_node_does_not_assume_unreadable_base_is_empty(self):
         base = self.home / '.local/share/nodejs'
@@ -1030,6 +1034,14 @@ exit 18
         result = self.setup_cmd('--uninstall-node')
         self.assertNotEqual(result.returncode, 0)
         self.assertTrue(base.is_dir())
+
+    def test_uninstall_node_preserves_link_if_removal_fails(self):
+        live = self.node_archive()
+        self.assertEqual(self.setup_cmd('--setup-node').returncode, 0)
+        self.stub('rm', 'if [ "$1" = -rf ]; then exit 9; fi\nexec /bin/rm "$@"\n')
+        self.assertNotEqual(self.setup_cmd('--uninstall-node').returncode, 0)
+        self.assertTrue((live / 'bin/node').is_file())
+        self.assertTrue((self.home / '.local/node/bin/node').is_file())
 
     def test_uninstall_node_removes_link_whose_target_parent_is_missing(self):
         # readlink -f はリンク先の親ディレクトリが無いと失敗する。set -e で黙って止まらず、
