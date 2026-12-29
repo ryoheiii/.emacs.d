@@ -48,6 +48,8 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
    ;; 端末が送出できる M-s l へ逃がして両方を到達可能にする。
    ("M-s l"   . my/consult-line-multi)
    ("C-."     . consult-goto-line)
+   ("M-g l"   . consult-goto-line) ; C-. を送れない端末でも使える
+   ("M-g e"   . consult-compile-error)
    ("C-x g"   . my/consult-ripgrep-or-grep)
    ;; 見出し (C/C++ ts モードでは関数定義) へジャンプ。M-s o は Emacs 標準の occur
    ;; なので奪わず、consult 上流の推奨 M-g o を使う
