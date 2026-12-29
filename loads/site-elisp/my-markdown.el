@@ -83,8 +83,11 @@
 
 (defun my/markdown-output-stamp (file)
   "更新時刻を維持した差し替えも検出できるよう、FILE の状態を返す。"
-  (file-attribute-collect (file-attributes (file-truename file))
-                          'modification-time 'status-change-time 'size 'device-number 'inode-number))
+  ;; 出力先も新しいリンク先も未作成なら、ファイル属性だけでは区別できない。
+  (let ((target (file-truename file)))
+    (cons target (file-attribute-collect (file-attributes target)
+                                         'modification-time 'status-change-time 'size
+                                         'device-number 'inode-number))))
 
 (defun my/markdown-run-mdh (mdh source output log-buffer)
   "MDH で SOURCE を変換し、成功時だけ OUTPUT を更新する。ログは LOG-BUFFER に残す。"
