@@ -464,25 +464,25 @@ uninstall_node() {
                 fi
             fi
         fi
-        rm -f "$NODE_ACTIVE_LINK"
-        if [ -n "$target" ]; then
-            echo "Removed symlink: $NODE_ACTIVE_LINK"
-        else
+        # 管理外の版や削除できなかった版は、利用中の入口リンクも残す。
+        if [ -z "$target" ]; then
+            rm -f "$NODE_ACTIVE_LINK"
             echo "Removed symlink: $NODE_ACTIVE_LINK (dangling -> $link_value)"
-        fi
-
-        # 旧版も含め、導入先直下の正規の版名だけを対象とする。退避先や任意の子孫は残す。
-        if [ -d "$target" ] && [ -n "$real_install_base" ] &&
-           [ "${target%/*}" = "$real_install_base" ] &&
-           [[ ${target##*/} =~ $NODE_INSTALL_NAME_PATTERN ]]; then
+            found=true
+        elif [ -d "$target" ] && [ -n "$real_install_base" ] &&
+             [ "${target%/*}" = "$real_install_base" ] &&
+             [[ ${target##*/} =~ $NODE_INSTALL_NAME_PATTERN ]]; then
             rm -rf "$target"
             echo "Removed directory: $target"
-        elif [ -d "$target" ]; then
-            echo "Warning: Skipped deletion of $target (unknown Node.js installation)" >&2
+            rm -f "$NODE_ACTIVE_LINK"
+            echo "Removed symlink: $NODE_ACTIVE_LINK"
+            found=true
+        else
+            echo "Warning: Skipped deletion of $NODE_ACTIVE_LINK (unknown Node.js installation)" >&2
         fi
 
         # インストールベースディレクトリが空なら削除
-        if [ -d "$NODE_INSTALL_BASE" ] && [ ! -L "$NODE_INSTALL_BASE" ]; then
+        if [ "$found" = true ] && [ -d "$NODE_INSTALL_BASE" ] && [ ! -L "$NODE_INSTALL_BASE" ]; then
             local remaining
             if ! remaining="$(ls -A "$NODE_INSTALL_BASE")"; then
                 echo "Error: $NODE_INSTALL_BASE の内容を確認できません。" >&2
@@ -492,7 +492,6 @@ uninstall_node() {
                 rmdir "$NODE_INSTALL_BASE"
             fi
         fi
-        found=true
     fi
 
     # fnm インストールの削除
