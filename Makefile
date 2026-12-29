@@ -201,43 +201,31 @@ test-audit-shell:
 	@python3 tests/my-test-audit-shell.py
 	@python3 tests/my-test-single-live-driver.py
 
-test-startup: | prepare-straight
-	@set -eu; \
+# 各ターゲットで個別の一時環境を作り、起動検査の後に指定のテストを読む。
+run_startup_test = set -eu; \
 	$(prepare_test_root) \
 	$(EMACS) $(EMACS_TEST_OPTIONS) \
 		-l "$$test_root/early-init.el" \
 		-l "$$test_root/init.el" \
 		-l "$(TESTS_DIR)/my-test-startup.el"
 
+test-startup: | prepare-straight
+	@$(run_startup_test)
+
 test-keybinding: | prepare-straight
-	@set -eu; \
-	$(prepare_test_root) \
-	$(EMACS) $(EMACS_TEST_OPTIONS) \
-		-l "$$test_root/early-init.el" \
-		-l "$$test_root/init.el" \
-		-l "$(TESTS_DIR)/my-test-startup.el" \
+	@$(run_startup_test) \
 		-l "$(TESTS_DIR)/my-test-keybindings.el" \
 		--eval "(ert-run-tests-batch-and-exit '(tag :keybinding))"
 
 test-deferred: | prepare-straight
-	@set -eu; \
-	$(prepare_test_root) \
-	$(EMACS) $(EMACS_TEST_OPTIONS) \
-		-l "$$test_root/early-init.el" \
-		-l "$$test_root/init.el" \
-		-l "$(TESTS_DIR)/my-test-startup.el" \
+	@$(run_startup_test) \
 		-l "$(TESTS_DIR)/my-test-deferred.el" \
 		--eval "(ert-run-tests-batch-and-exit '(tag :deferred))"
 
 # 大容量バッファと多数バッファで実補完候補を検査する。
 .PHONY: test-completion-stress test-cpp-live test-large-file-live
 test-completion-stress: | prepare-straight
-	@set -eu; \
-	$(prepare_test_root) \
-	$(EMACS) $(EMACS_TEST_OPTIONS) \
-		-l "$$test_root/early-init.el" \
-		-l "$$test_root/init.el" \
-		-l "$(TESTS_DIR)/my-test-startup.el" \
+	@$(run_startup_test) \
 		-l "$(TESTS_DIR)/my-test-completion-stress.el" \
 		--eval "(ert-run-tests-batch-and-exit '(tag :completion-stress))"
 
@@ -254,23 +242,13 @@ test-large-file-live:
 		MY_TTY_LIVE_TEST=my-test-large-file-live.el MY_TTY_LIVE_TIMEOUT=900
 
 test-invariants: | prepare-straight
-	@set -eu; \
-	$(prepare_test_root) \
-	$(EMACS) $(EMACS_TEST_OPTIONS) \
-		-l "$$test_root/early-init.el" \
-		-l "$$test_root/init.el" \
-		-l "$(TESTS_DIR)/my-test-startup.el" \
+	@$(run_startup_test) \
 		-l "$(TESTS_DIR)/my-test-global-modes.el" \
 		-l "$(TESTS_DIR)/my-test-packages.el" \
 		--eval "(ert-run-tests-batch-and-exit '(tag :invariant))"
 
 test-tty: | prepare-straight
-	@set -eu; \
-	$(prepare_test_root) \
-	$(EMACS) $(EMACS_TEST_OPTIONS) \
-		-l "$$test_root/early-init.el" \
-		-l "$$test_root/init.el" \
-		-l "$(TESTS_DIR)/my-test-startup.el" \
+	@$(run_startup_test) \
 		-l "$(TESTS_DIR)/my-test-tty.el" \
 		--eval "(ert-run-tests-batch-and-exit '(tag :tty))"
 
@@ -305,11 +283,8 @@ test-tty-live: | prepare-straight
 # GUI も tty-live と同じ early-init ラッパーで保存先を隔離し、STRAIGHT_DIR の依存を使う。
 .PHONY: test-platform test-gui
 test-platform: | prepare-straight
-	@set -eu; \
-	$(prepare_test_root) \
-	$(EMACS) $(EMACS_TEST_OPTIONS) \
-		-l "$$test_root/early-init.el" -l "$$test_root/init.el" \
-		-l "$(TESTS_DIR)/my-test-startup.el" -l "$(TESTS_DIR)/my-test-platform.el" \
+	@$(run_startup_test) \
+		-l "$(TESTS_DIR)/my-test-platform.el" \
 		--eval "(ert-run-tests-batch-and-exit '(tag :platform))"
 
 # Xvfb では外部 IM のデーモンを前提にしない。GTK の診断は display-warning を通らない。
