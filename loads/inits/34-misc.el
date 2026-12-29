@@ -72,7 +72,6 @@ FORMAT-FUNCTION と FULL-KEY による標準の翻訳・装飾・非表示を維
 
 ;;; Free-keys - 未使用のキーバインドを表示
 (use-package free-keys
-  :straight t
   :defer t
   :commands (free-keys))
 
@@ -98,7 +97,6 @@ FORMAT-FUNCTION と FULL-KEY による標準の翻訳・装飾・非表示を維
 
 ;;; Vundo - アンドゥの操作をツリー表示で管理
 (use-package vundo
-  :straight t
   :bind (("C-x u" . vundo)
          :map vundo-mode-map
          ("C-f" . vundo-forward)    ; 次の状態へ (→)

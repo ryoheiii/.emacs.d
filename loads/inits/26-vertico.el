@@ -6,7 +6,6 @@
 
 ;;; Vertico - ミニバッファ補完 UI
 (use-package vertico
-  :straight t
   :init
   (vertico-mode)
   (vertico-multiform-mode)
@@ -51,7 +50,6 @@
 
 ;;; Marginalia - 詳細な補完情報の表示
 (use-package marginalia
-  :straight t
   :after vertico
   :init (marginalia-mode)
   :config

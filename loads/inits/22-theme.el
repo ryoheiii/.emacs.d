@@ -7,7 +7,6 @@
 ;;; カラーテーマ
 ;;;; doom-themes - テーマ設定
 (use-package doom-themes
-  :straight t
   :custom
   (doom-themes-enable-bold t)   ;; 強調された文字を有効化
   (doom-themes-enable-italic t) ;; イタリックを有効化
@@ -42,7 +41,6 @@
 ;;; モードライン
 ;;;; doom-modeline - モードラインのテーマ設定
 (use-package doom-modeline
-  :straight t
   :custom
   (doom-modeline-buffer-file-name-style 'truncate-with-project)
   ;; 総行数を「行/総行数」で表示する。旧 total-lines による mode-line-front-space への
@@ -64,7 +62,6 @@
 
 ;;;; mode-line-bell - 警告音の代わりにモードラインで知らせる
 (use-package mode-line-bell
-  :straight t
   :hook (after-init . mode-line-bell-mode))
 
 (provide '22-theme)

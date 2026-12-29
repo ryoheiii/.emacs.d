@@ -16,7 +16,6 @@
 ;;; ナビゲーションと検索関連
 ;;;; Popwin - ポップアップウィンドウの管理
 (use-package popwin
-  :straight t
   :defer 0.5
   :custom
   (popwin:popup-window-position 'bottom) ;; ポップアップの位置を下部に設定
@@ -25,7 +24,6 @@
 
 ;;;; Migemo - ローマ字入力で日本語を検索
 (use-package migemo
-  :straight t
   :if (executable-find "cmigemo")
   :defer 1
   :custom
@@ -46,7 +44,6 @@
 
 ;;;; Neotree - ファイルツリー表示とナビゲーション
 (use-package neotree
-  :straight t
   :bind ("<f8>" . my/neotree-project-toggle)
   :custom
   (neo-theme 'ascii)              ;; アイコンを ASCII にする
@@ -69,7 +66,6 @@
 
 ;;;; Imenu List - バッファ内のシンボルリスト表示
 (use-package imenu-list
-  :straight t
   :bind ("C-c i" . imenu-list-smart-toggle)
   :custom
   (imenu-list-focus-after-activation t)) ; 開いたら自動でフォーカスを移動
@@ -93,7 +89,6 @@
 (straight-override-recipe '(project :type built-in))
 
 (use-package breadcrumb
-  :straight t
   :commands breadcrumb-local-mode
   :preface
   (declare-function my/breadcrumb-build-plain-cache "my-breadcrumb" (index-alist position))
@@ -251,7 +246,6 @@
 
 ;;;; flyspell-correct - スペルチェックの補助ツール
 (use-package flyspell-correct
-  :straight t
   :after flyspell
   :bind (:map flyspell-mode-map
               ("C-c C-/" . flyspell-correct-wrapper))) ; C-c C-/ で修正候補を開く

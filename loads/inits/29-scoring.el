@@ -9,7 +9,6 @@
 
 ;;; Flx - 柔軟なスコアリング
 (use-package flx
-  :straight t
   :after prescient
   :config
   ;; 入力文字を抽出
@@ -75,7 +74,6 @@
 
 ;;; Prescient - 補完履歴とスコアリング
 (use-package prescient
-  :straight t
   :custom
   (prescient-aggressive-file-save t)
   (prescient-save-file (my-set-history "prescient-save.el"))
@@ -85,7 +83,6 @@
 
 ;;; Vertico-prescient - `vertico` 用のスコアリング
 (use-package vertico-prescient
-  :straight t
   :after vertico
   :config
   (setq vertico-prescient-enable-filtering nil)
@@ -93,7 +90,6 @@
 
 ;;; Corfu-prescient - `corfu` 用のスコアリング
 (use-package corfu-prescient
-  :straight t
   :after corfu
   :config
   (with-eval-after-load 'orderless

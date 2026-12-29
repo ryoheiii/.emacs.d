@@ -20,7 +20,6 @@
 
 ;;; Consult - 多機能ミニバッファ補完
 (use-package consult
-  :straight t
   :after vertico
   :preface
   (defun my/consult-guard-async-lifetime (original async body)
@@ -98,7 +97,6 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
 
 ;;; consult-yasnippet - スニペットを補完一覧から選んで挿入
 (use-package consult-yasnippet
-  :straight t
   :functions yas-active-snippets
   :preface
   (defun my/consult-yasnippet-preview-state (preview)
@@ -134,19 +132,16 @@ BODY の正常終了・quit・エラーを保ち、非同期でない補完は�
 
 ;;; Embark - ミニバッファアクション
 (use-package embark
-  :straight t
   :bind
   (("M-a" . embark-act)))
 
 ;;; Embark-consult - `embark` と `consult` の連携
 (use-package embark-consult
-  :straight t
   ;; embark-collect でのプレビューは embark-consult 自身がフックへ登録する
   :after (embark consult))
 
 ;;; Orderless - 高度な補完フィルタ
 (use-package orderless
-  :straight t
   :custom
   (completion-styles '(orderless basic))
   (completion-category-defaults nil)

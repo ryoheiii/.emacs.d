@@ -11,7 +11,6 @@
 ;;; カーソルと編集箇所の強調
 ;;;; pulsar - カーソルの位置を明確にするためにエフェクトを追加
 (use-package pulsar
-  :straight t
   ;; tty ではパルスアニメーションが再描画のカクつきを生むため GUI 限定
   :if (display-graphic-p)
   :defer 0.5
@@ -20,7 +19,6 @@
 
 ;;;; goggles - 編集箇所をハイライト
 (use-package goggles
-  :straight t
   :hook ((prog-mode text-mode) . goggles-mode)
   :custom
   ;; pulsar と同様、tty ではパルスを止める。補完確定・yank・undo ごとに
@@ -30,7 +28,6 @@
 ;;; 余白と本文の配置
 ;;;; spacious-padding - 画面に余白を付ける
 (use-package spacious-padding
-  :straight t
   :if (display-graphic-p)
   :defer 0.5
   :config
@@ -50,7 +47,6 @@
 
 ;;;; perfect-margin - ウィンドウの左右の余白を調整して本文を中央へ寄せる
 (use-package perfect-margin
-  :straight t
   :defer 0.5
   :config
   (setq perfect-margin-ignore-filters nil)
@@ -59,7 +55,6 @@
 ;;; 括弧の色分け
 ;; rainbow-delimiters で括弧の深さと対応関係を表示する。
 (use-package rainbow-delimiters
-  :straight t
   :hook (prog-mode . rainbow-delimiters-mode)
   :custom-face
   (rainbow-delimiters-depth-1-face ((t (:foreground "#c0c5ce"))))  ;; 青みがかったグレー
@@ -95,25 +90,21 @@
 ;;; GUI 用アイコン
 ;;;; Nerd-icons - グラフィック環境向けのアイコン
 (use-package nerd-icons
-  :straight t
   :if (display-graphic-p))
 
 ;;;; Nerd-icons-completion - vertico 等の補完パッケージでアイコンを表示
 (use-package nerd-icons-completion
-  :straight t
   :if (display-graphic-p)
   :hook (after-init . nerd-icons-completion-mode))
 
 ;;;; Nerd-icons-dired - dired でアイコンを表示
 (use-package nerd-icons-dired
-  :straight t
   :if (display-graphic-p)
   :hook (dired-mode . nerd-icons-dired-mode))
 
 ;;; モードラインの補助表示
 ;;;; nyan-mode - バッファ内の位置をキャラクターで表示
 (use-package nyan-mode
-  :straight t
   :if (display-graphic-p)
   :defer 0.5
   :custom
@@ -123,14 +114,12 @@
 
 ;;;; Minions - マイナーモードをハンバーガーメニューで表示
 (use-package minions
-  :straight t
   :defer 0.5
   :config
   (minions-mode 1))
 
 ;;; page-break-lines - 改ページ文字 ^L を横線として表示
 (use-package page-break-lines
-  :straight t
   :defer 0.5
   :config
   (global-page-break-lines-mode 1))
@@ -138,12 +127,10 @@
 ;;; Emacs Lisp の色付け
 ;;;; highlight-defined - 既知のシンボルに色を付ける
 (use-package highlight-defined
-  :straight t
   :hook (emacs-lisp-mode . highlight-defined-mode))
 
 ;;;; highlight-quoted - 引用符と引用記号に色を付ける
 (use-package highlight-quoted
-  :straight t
   :hook (emacs-lisp-mode . highlight-quoted-mode))
 
 (provide '23-visual)
