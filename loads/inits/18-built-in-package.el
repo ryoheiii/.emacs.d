@@ -105,10 +105,7 @@
 (use-package eglot
   :straight nil
   ;; ts モードは c-mode/c++-mode のフックを継承しないため個別に登録する
-  :hook ((c-mode      . my/eglot-cc-maybe-ensure)
-         (c++-mode    . my/eglot-cc-maybe-ensure)
-         (c-ts-mode   . my/eglot-cc-maybe-ensure)
-         (c++-ts-mode . my/eglot-cc-maybe-ensure)
+  :hook (((c-mode c++-mode c-ts-mode c++-ts-mode) . my/eglot-cc-maybe-ensure)
          (eglot-managed-mode . my/eglot-cc-suppress-irony)
          (eglot-inlay-hints-mode . my/eglot-inlay-reset))
   ;; :hook から参照する関数は :preface で定義する (:init だと多重定義警告が出る)

@@ -121,15 +121,13 @@
                          (when (derived-mode-p 'c-mode 'c++-mode
                                                'c-ts-mode 'c++-ts-mode)
                            my/key-guide--cpp-commands))))
-    (delq nil
-          (mapcar
-           (lambda (entry)
-             (let ((command (or (command-remapping (cdr entry)) (cdr entry))))
-               (when (commandp command)
-                 (cons (format "%s  [%s]  %s"
-                               (car entry) (my/key-guide--binding command) command)
-                       command))))
-           entries))))
+    (seq-keep
+     (lambda (entry)
+       (let ((command (or (command-remapping (cdr entry)) (cdr entry))))
+         (when (commandp command)
+           (cons (format "%s  [%s]  %s" (car entry) (my/key-guide--binding command) command)
+                 command))))
+     entries)))
 
 (defvar my/command-palette-history nil
   "操作検索の入力履歴。")

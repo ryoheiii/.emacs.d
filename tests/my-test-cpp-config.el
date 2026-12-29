@@ -2116,7 +2116,7 @@ TRAMP へ接続させないため `file-remote-p' だけを差し替える。"
   "ggtags-mode の補完関数を末尾の位置のまま差し替え、無効化で取り除く."
   :tags '(:cpp-config)
   (require 'ggtags)
-  (should (memq 'my/ggtags-use-cached-capf ggtags-mode-hook))
+  (should (memq 'my/gtags-use-cached-capf ggtags-mode-hook))
   (with-temp-buffer
     (cl-flet ((check ()
                 (should (eq (car (last completion-at-point-functions))
