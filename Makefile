@@ -327,15 +327,22 @@ test-setup:
 
 # テスト基盤と lint 基盤が、失敗を成功と誤判定しないことを故障注入で検査する。
 # 子として test-emacs-setup.sh を何度も起動するため、test-setup と同じ隔離 HOME を渡す。
+# レシピに $(MAKE) を直接書くと make -n でも検査が実行される。
+test-guards: export MAKE := $(MAKE)
 test-guards:
 	@set -eu; \
 	test_home="$$(mktemp -d)"; \
 	test -n "$$test_home"; \
 	trap 'find "$$test_home" -depth -delete' EXIT; \
-	EMACS_SETUP_TEST_SANDBOX=1 HOME="$$test_home" MAKE="$(MAKE)" ./tests/my-test-guards.sh
+	EMACS_SETUP_TEST_SANDBOX=1 HOME="$$test_home" ./tests/my-test-guards.sh
 
-test:
-	+@$(MAKE) lint
+.PHONY: test-shell test-emacs
+test: test-shell test-emacs
+
+# 実 Emacs を使わない検査は CI の全バージョンで共通。
+test-shell: lint-sh test-setup test-guards
+
+test-emacs: lint-el
 	+@$(MAKE) test-unit
 	+@$(MAKE) test-startup
 	+@$(MAKE) test-keybinding
@@ -346,8 +353,6 @@ test:
 	+@$(MAKE) test-tty
 	+@$(MAKE) test-tty-live
 	+@$(MAKE) test-cpp-live
-	+@$(MAKE) test-setup
-	+@$(MAKE) test-guards
 	+@$(MAKE) test-audit
 	+@$(MAKE) test-audit-shell
 	+@$(MAKE) test-platform

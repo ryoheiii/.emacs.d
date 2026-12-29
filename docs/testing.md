@@ -5,7 +5,7 @@
 以下のコマンドは、検証したいチェックアウトのルートで実行する。
 
 ```sh
-make test           # フルスイート。lint から test-platform までを順に実行し、最初の失敗で止まる
+make test           # test-shell、test-emacs の順に一通り検証する
 make test-startup   # 起動確認だけ
 ```
 
@@ -15,15 +15,14 @@ make test-startup   # 起動確認だけ
 ## 必要なツール
 
 - `make lint`: `shellcheck`（CI と同じ 0.11.0）
-- `make test-setup`: `python3`、`jq`、`unzip`、`sha256sum`、`flock`
+- `make test-setup`: `getent`、`python3`、`jq`、`unzip`、`sha256sum`、`flock`
 - `make test-audit-shell`: Linux の `/proc`・subreaper と、pidfd に対応した Python 3.9 以上
 - `make check-lockfile`: `python3`
 - `make test-cpp-config` の実通信タイムアウト検査: `python3`（無ければその検査だけ skip）
 - `make test-tty-live`、`make test-cpp-live`、`make test-large-file-live`: Linux、`script`（util-linux）、`timeout`
 - `make test-gui`: GUI 対応 Emacs、`timeout`、X11 の `DISPLAY`
 
-`make test` を通しで実行できるのは Linux だけ。macOS では標準の bash 3.2 に `mapfile` が無く `lint` で止まるため、
-`make SHELL=<bash 4 以上のパス> <ターゲット>` の形で、Linux を必要としない batch ターゲットを個別に実行する。
+`make test` の全体実行には Linux が必要。
 
 ## 実行環境
 
@@ -46,9 +45,15 @@ make test-startup   # 起動確認だけ
 
 ### `make test` が順に実行するターゲット
 
+`make test-shell` は先頭の3項目、`make test-emacs` は `lint-el` 以降を実行する。
+`make lint` は `lint-sh` と `lint-el` をまとめて実行する。
+
 | ターゲット | 検証内容 |
 |---|---|
-| `make lint` | `lint-sh`（shellcheck）と `lint-el`（Elisp の構文と byte compile。警告も失敗） |
+| `make lint-sh` | shellcheck によるシェルスクリプトの検査 |
+| `make test-setup` | 隔離した HOME での `emacs-setup.sh`（引数、ダウンロードの原子性、パッケージ復元、clangd の導入と削除） |
+| `make test-guards` | テスト基盤と lint が、失敗を成功と誤判定しないことを故障注入で検査 |
+| `make lint-el` | Elisp の構文と byte compile（警告も失敗） |
 | `make test-unit` | `early-init.el` のパスヘルパー、保存先とデータ保全、自動保存先の作成、端末専用ビルドの load-path キャッシュ |
 | `make test-startup` | フル起動、init-loader のエラーログ、起動時の警告 |
 | `make test-keybinding` | 基本操作・ウィンドウ操作・IME と `C-h` 変換、操作ガイド・検索の文脈と中止、日本語説明の標準キー網羅・補完・ヘルプ・Git メニュー、`C-t`、折りたたみ、`C-z` のタブ操作、パッケージ固有のキーマップ |
@@ -59,11 +64,9 @@ make test-startup   # 起動確認だけ
 | `make test-tty` | 対話画面を開かない batch 実行で、端末向け設定が読み込まれる条件を検証 |
 | `make test-tty-live` | 擬似端末（pty）で実際に `emacs -nw` を起動し、モードライン、端末初期化、`C-t`、操作検索・日本語のキー案内とヘルプ・80 桁の Git・Copilot Chat 下位メニューの表示幅・列揃えと退出後のキー、自動補完の起動待ち、補完ポップアップを検証。clangd があれば同じ表示範囲での `C-t C-l` の繰り返しも検証 |
 | `make test-cpp-live` | 実 `emacs -nw` で 10 万行超の C ソースと多数のバッファを操作し、編集・undo・検索・補完・保存後の再起動、実 GNU Global の候補・参照・固定キーを検証 |
-| `make test-setup` | 隔離した HOME での `emacs-setup.sh`（引数、ダウンロードの原子性、パッケージ復元、clangd の導入と削除） |
-| `make test-guards` | テスト基盤と lint が、失敗を成功と誤判定しないことを故障注入で検査 |
 | `make test-audit` | 編集・補完・ユーティリティの入力境界とデータ保全 |
 | `make test-audit-shell` | セットアップ・ベンチ・lockfile 照合、負荷計測ドライバーの完走判定、レビュー・マージ手順の失敗時の動作 |
-| `make test-platform` | 実 OS の入力メソッド分岐、生成物パス、PATH 区切り文字 |
+| `make test-platform` | Linux の Mozc 設定、生成物パス、PATH の重複防止 |
 
 ### 個別に実行するターゲット
 
@@ -172,7 +175,7 @@ clangd は 1 ワーカー、各プロセスは仮想メモリ 6 GiB、全体は 
 起動から終了までの単調時計を別々に記録する。RSS は `/proc` の定期観測値。
 完走マーカーと終了後の警告・非同期エラー検査を必須にする。全背景索引の完了は保証しない。
 
-## GUI・他 OS
+## GUI
 
 - `make test-gui` はクリップボードへ固定文字列を書き込むため、日常のディスプレイと分離して実行する。
   専用の straight を `make test-startup STRAIGHT_DIR=<専用の straight>` で準備してから、
@@ -191,7 +194,6 @@ clangd は 1 ワーカー、各プロセスは仮想メモリ 6 GiB、全体は 
   ```
 
   実施例と結果は [Issue #27 の検証記録](eval/27-gui-help/README.md) を参照する。
-- macOS / Windows の batch 起動は `.github/workflows/platform.yml` が検証する。このワークフローは手動実行のほか、起動経路を変更する PR で動く。
 
 ## 起動コストの計測
 
@@ -207,7 +209,8 @@ tests/my-bench-summarize.sh var/cache/bench/out      # 中央値と IQR で集�
 
 ## CI
 
-GitHub Actions は push と PR で、Emacs 31.1 の安定版と開発途中の snapshot 版を別々に検証する。
+GitHub Actions は push と PR で、Linux 上の `test-shell` を1回、`test-emacs` を Emacs 31.1 と
+開発途中の snapshot 版で各1回、計3ジョブを並行して実行する。
 snapshot 版は次の Emacs で起きそうな問題を早めに見つけるための検証で、失敗しても CI 全体を失敗にはしない。
 C/C++ の設定と実端末操作は、文法なし・文法ありの両方で検査する。
 `make test-cpp-config` は PATH 上に clangd があれば実際に起動する。各ツールの導入と無いときの挙動は
